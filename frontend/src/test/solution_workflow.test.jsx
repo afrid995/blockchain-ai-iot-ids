@@ -347,10 +347,10 @@ describe('Phase 7D.4 Deduplicated Frontend Architecture & Solution Workflow Test
       expect(screen.getByText(/1\. ARTIFACT/i)).toBeInTheDocument();
       expect(screen.getByText(/2\. SHA-256/i)).toBeInTheDocument();
       expect(screen.getByText(/3\. REGISTRY/i)).toBeInTheDocument();
-      expect(screen.getByText(/4\. COMPARISON/i)).toBeInTheDocument();
+      expect(screen.getByText(/4\. COMPARE/i)).toBeInTheDocument();
       expect(screen.getByText(/5\. DECISION/i)).toBeInTheDocument();
       expect(screen.getByText(/6\. LOAD GATE/i)).toBeInTheDocument();
-      expect(screen.getByText(/7\. IDS STATUS/i)).toBeInTheDocument();
+      expect(screen.getByText(/7\. IDS STATE/i)).toBeInTheDocument();
     });
   });
 
@@ -824,7 +824,7 @@ describe('Phase 7D.4 Deduplicated Frontend Architecture & Solution Workflow Test
     );
 
     expect(screen.getByTestId('solution-tamper-detected-alert')).toBeInTheDocument();
-    expect(screen.getByText(/TAMPERING \/ REPLACEMENT INCIDENT DETECTED/i)).toBeInTheDocument();
+    expect(screen.getByText(/Hash Mismatch Detected/i)).toBeInTheDocument();
     expect(screen.getByText(/MODEL LOAD: BLOCKED \| INFERENCE: LOCKED/i)).toBeInTheDocument();
   });
 

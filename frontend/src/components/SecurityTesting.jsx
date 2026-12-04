@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { api } from '../api/client';
+import { Icon } from './Icon';
 
 export function SecurityTesting({ onModelStatusRefresh }) {
   const [isRunningTest, setIsRunningTest] = useState(false);
@@ -7,7 +8,6 @@ export function SecurityTesting({ onModelStatusRefresh }) {
   const [testError, setTestError] = useState(null);
   const [showFullHashes, setShowFullHashes] = useState(false);
 
-  // 1. Run Controlled Model Replacement Test
   const handleRunReplacementTest = async () => {
     setIsRunningTest(true);
     setTestError(null);
@@ -24,7 +24,6 @@ export function SecurityTesting({ onModelStatusRefresh }) {
     }
   };
 
-  // 2. Run Unregistered Version Test
   const handleRunUnregisteredVersionTest = async () => {
     setIsRunningTest(true);
     setTestError(null);
@@ -41,7 +40,6 @@ export function SecurityTesting({ onModelStatusRefresh }) {
     }
   };
 
-  // 3. Restore Legitimate Verified State
   const handleRestoreModel = async () => {
     setIsRunningTest(true);
     setTestError(null);
@@ -59,53 +57,46 @@ export function SecurityTesting({ onModelStatusRefresh }) {
   };
 
   const isTampered = testResult?.status === 'HASH_MISMATCH' || testResult?.status === 'NOT_REGISTERED';
-  const isRestored = testResult?.status === 'VERIFIED';
+  const isRestoredVerified = testResult?.status === 'VERIFIED';
+  const isRestoredUnverified = testResult?.action_taken === 'CANONICAL_RESTORED' && testResult?.status !== 'VERIFIED';
 
   return (
     <div className="security-testing-page" data-testid="security-testing-card">
-      {/* Section Header */}
       <div className="console-section-header">
         <div>
-          <h2 className="console-title">Security Testing &amp; Fail-Closed Verification</h2>
+          <h2 className="console-title">Security Testing Console</h2>
           <p className="console-subtitle">
-            Controlled operational testing facility for evaluating model-integrity and supply-chain tampering defenses.
+            Controlled fail-closed verification scenarios using ephemeral candidate copies.
           </p>
         </div>
-        <span className="badge badge-warning">CONTROLLED TEST FACILITY</span>
+        <span className="badge badge-warning">Controlled Simulation</span>
       </div>
 
-      {/* Ephemeral Safety Notice */}
-      <div className="alert-box info" style={{ marginBottom: '1.5rem' }}>
-        <strong>Controlled Security Test Notice:</strong> All simulations operate exclusively on ephemeral candidate copies within segregated OS temporary buffers. Canonical production model artifacts (<code>ml/artifacts/ids_model.joblib</code>) are strictly unmodified.
+      <div className="alert-box info" style={{ marginBottom: '1.25rem' }}>
+        <strong>Simulation Boundary:</strong> Tests operate on ephemeral temporary copies only. Canonical artifacts (
+        <code>ml/artifacts/ids_model.joblib</code>) remain unmodified.
       </div>
 
-      {/* In-Page Error Panel */}
       {testError && (
-        <div className="alert-box danger" data-testid="test-error-panel" style={{ marginBottom: '1.5rem' }}>
-          <strong>SECURITY TEST ERROR:</strong> {testError}
+        <div className="alert-box danger" data-testid="test-error-panel" style={{ marginBottom: '1.25rem' }}>
+          <strong>Security Test Error:</strong> {testError}
         </div>
       )}
 
-      {/* Testing Controls Grid */}
       <div className="console-grid-2col">
-        {/* Left Column: Test Execution Controls */}
+        {/* Left: Test Execution Controls */}
         <div className="console-card">
           <div className="card-header">
-            <h3 className="card-title">Available Security Test Scenarios</h3>
-            <span className="badge badge-secondary">Gating Enforcement</span>
+            <h3 className="card-title">Verification Scenarios</h3>
+            <span className="badge badge-secondary">Fail-Closed Gate</span>
           </div>
 
-          <p className="text-secondary font-xs" style={{ marginBottom: '1.25rem' }}>
-            Trigger deliberate integrity deviations to verify that the blockchain provenance gate aborts memory deserialization and locks downstream inference fail-closed.
-          </p>
-
           <div className="test-actions-stack">
-            {/* Action 1: Model Replacement Test */}
             <div className="test-action-item">
               <div>
-                <strong>1. Controlled Model Replacement Test</strong>
+                <strong>1. Model Replacement Detection</strong>
                 <p className="text-secondary font-xs">
-                  Creates an ephemeral candidate copy with a controlled byte perturbation at offset 500. Recalculates real SHA-256 and checks against on-chain consensus digest.
+                  Mutates an ephemeral copy at byte offset 500 to verify <code>HASH_MISMATCH</code> rejection.
                 </p>
               </div>
               <button
@@ -115,16 +106,16 @@ export function SecurityTesting({ onModelStatusRefresh }) {
                 disabled={isRunningTest}
                 data-testid="simulate-replacement-btn"
               >
-                {isRunningTest ? 'Executing...' : '🔴 Run Model Replacement Test'}
+                <Icon name="alertTriangle" size={15} />
+                <span>{isRunningTest ? 'Executing...' : 'Run Replacement Test'}</span>
               </button>
             </div>
 
-            {/* Action 2: Unregistered Model Version Test */}
-            <div className="test-action-item" style={{ marginTop: '1rem' }}>
+            <div className="test-action-item" style={{ marginTop: '0.75rem' }}>
               <div>
-                <strong>2. Unregistered Model Candidate Test</strong>
+                <strong>2. Unregistered Version Rejection</strong>
                 <p className="text-secondary font-xs">
-                  Submits a candidate model specified as version <code>v9.9.9</code>. Evaluates against smart contract to verify rejection of un-anchored model versions.
+                  Evaluates candidate version <code>v9.9.9</code> against <code>ModelRegistry.sol</code>.
                 </p>
               </div>
               <button
@@ -134,16 +125,19 @@ export function SecurityTesting({ onModelStatusRefresh }) {
                 disabled={isRunningTest}
                 data-testid="simulate-unregistered-btn"
               >
-                {isRunningTest ? 'Querying...' : '⚠️ Test Unregistered Version (v9.9.9)'}
+                <Icon name="shield" size={15} />
+                <span>{isRunningTest ? 'Querying...' : 'Test Unregistered (v9.9.9)'}</span>
               </button>
             </div>
 
-            {/* Action 3: Restoration Control */}
-            <div className="test-action-item" style={{ marginTop: '1rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+            <div
+              className="test-action-item"
+              style={{ marginTop: '0.75rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}
+            >
               <div>
-                <strong>3. Restore Verified Model State</strong>
+                <strong>3. Restore Canonical State</strong>
                 <p className="text-secondary font-xs">
-                  Purges ephemeral copies, verifies the canonical model artifact SHA-256 against <code>ModelRegistry.sol</code>, and restores authorized memory state.
+                  Purges ephemeral candidates and resets state to canonical artifact (requires re-verification).
                 </p>
               </div>
               <button
@@ -153,16 +147,17 @@ export function SecurityTesting({ onModelStatusRefresh }) {
                 disabled={isRunningTest}
                 data-testid="restore-model-btn"
               >
-                {isRunningTest ? 'Restoring...' : '↻ RESTORE VERIFIED MODEL'}
+                <Icon name="refresh" size={15} />
+                <span>{isRunningTest ? 'Restoring...' : 'Restore Canonical Model'}</span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* Right Column: Controlled Test Inspection & Gating Status */}
+        {/* Right: Execution Telemetry */}
         <div className="console-card" data-testid="security-test-results">
           <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h3 className="card-title">Test Telemetry &amp; Gating Status</h3>
+            <h3 className="card-title">Execution Telemetry</h3>
             {testResult && (
               <button
                 type="button"
@@ -175,17 +170,17 @@ export function SecurityTesting({ onModelStatusRefresh }) {
           </div>
 
           {!testResult ? (
-            <div className="empty-state-box" style={{ padding: '3rem 1.5rem' }}>
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>🧪</div>
-              <strong>No Security Test Active</strong>
+            <div className="empty-state-box" style={{ padding: '2.5rem 1.5rem' }}>
+              <Icon name="flask" size={24} style={{ color: 'var(--text-muted)', marginBottom: '0.5rem' }} />
+              <div style={{ fontWeight: 500 }}>No Security Test Executed</div>
               <p className="text-secondary font-xs" style={{ marginTop: '0.25rem' }}>
-                Select a test scenario on the left to evaluate fail-closed provenance enforcement.
+                Run a scenario to inspect hash comparison and fail-closed enforcement.
               </p>
             </div>
           ) : isTampered ? (
             <div className="tamper-alert-panel alert-box danger" data-testid="tamper-detected-alert">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                <span style={{ fontSize: '1.4rem' }}>⚠️</span>
+                <Icon name="alertTriangle" size={16} />
                 <h4 style={{ margin: 0 }}>
                   {testResult.scenario === 'unregistered_version'
                     ? 'REJECTED: NOT_REGISTERED (v9.9.9)'
@@ -193,24 +188,25 @@ export function SecurityTesting({ onModelStatusRefresh }) {
                 </h4>
               </div>
 
-              {/* Dual Hash Comparison Display */}
               <div className="hashes-comparison-grid" data-testid="hash-comparison-box">
                 <div className="hash-column registered">
-                  <span className="hash-col-label font-xs text-success">REGISTERED REFERENCE</span>
-                  <div className="font-mono font-xs" data-testid="registered-reference-hash" style={{ marginTop: '0.25rem' }}>
+                  <span className="hash-col-label font-xs text-success">Registered Reference</span>
+                  <div className="font-mono font-xs break-all" data-testid="registered-reference-hash" style={{ marginTop: '0.25rem' }}>
                     {showFullHashes
-                      ? (testResult.registered_hash || 'dc5e16889ea247a4aa275f44a1b864c63f190bbdd1d1d4a68f1e1345a252e7c5')
-                      : `${(testResult.registered_hash || 'dc5e16889ea247a4aa275f44a1b864c63f190bbdd1d1d4a68f1e1345a252e7c5').slice(0, 20)}...`}
+                      ? (testResult.registered_hash || 'Unavailable')
+                      : testResult.registered_hash
+                      ? `${testResult.registered_hash.slice(0, 20)}...`
+                      : 'None'}
                   </div>
                 </div>
 
-                <div className="hash-inequality" data-testid="mismatch-badge" style={{ color: '#f87171', fontWeight: 'bold', fontSize: '1.5rem' }}>
+                <div className="hash-inequality" data-testid="mismatch-badge" style={{ color: 'var(--danger)', fontWeight: 600, fontSize: '1.25rem' }}>
                   ≠
                 </div>
 
                 <div className="hash-column observed">
-                  <span className="hash-col-label font-xs text-danger">OBSERVED CANDIDATE</span>
-                  <div className="font-mono font-xs" data-testid="observed-candidate-hash" style={{ marginTop: '0.25rem', color: '#fca5a5' }}>
+                  <span className="hash-col-label font-xs text-danger">Observed Candidate</span>
+                  <div className="font-mono font-xs break-all" data-testid="observed-candidate-hash" style={{ marginTop: '0.25rem', color: '#fca5a5' }}>
                     {showFullHashes
                       ? (testResult.observed_hash || testResult.local_hash || 'Unregistered Candidate')
                       : `${(testResult.observed_hash || testResult.local_hash || 'Unregistered Candidate').slice(0, 20)}...`}
@@ -218,40 +214,37 @@ export function SecurityTesting({ onModelStatusRefresh }) {
                 </div>
               </div>
 
-              {/* Enforcement Status Breakdown */}
-              <div className="tamper-enforcement-status" style={{ marginTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '0.75rem' }}>
-                <div><strong>Result:</strong> <span className="font-mono" style={{ color: '#f87171' }}>{testResult.status}</span></div>
-                <div><strong>Model Loading:</strong> <span style={{ color: '#f87171', fontWeight: 'bold' }}>BLOCKED</span></div>
-                <div><strong>Downstream Inference:</strong> <span style={{ color: '#f87171', fontWeight: 'bold' }}>DISABLED (HTTP 503 Fail-Closed)</span></div>
+              <div className="tamper-enforcement-status" style={{ marginTop: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '0.75rem' }}>
+                <div><strong>Status:</strong> <span className="font-mono text-danger">{testResult.status}</span></div>
+                <div><strong>Model Loading:</strong> <span className="text-danger">BLOCKED</span></div>
+                <div><strong>Inference:</strong> <span className="text-danger">DISABLED (HTTP 503 Fail-Closed)</span></div>
               </div>
 
-              <div style={{ marginTop: '1rem', fontSize: '0.8rem', color: '#ccc' }}>
+              <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 {testResult.message}
               </div>
             </div>
-          ) : isRestored ? (
+          ) : isRestoredVerified ? (
             <div className="alert-box success" data-testid="restored-banner">
-              <strong>✓ CANONICAL MODEL RESTORED &amp; VERIFIED:</strong>
-              <div style={{ marginTop: '0.25rem' }}>
-                Ephemeral candidate purged. Canonical artifact verified on-chain: <code>{testResult.canonical_hash}</code>
+              <strong>CANONICAL MODEL RESTORED &amp; VERIFIED:</strong>
+              <div className="break-all" style={{ marginTop: '0.25rem' }}>
+                Canonical digest verified on-chain: <code>{testResult.canonical_hash}</code>
               </div>
               <div className="font-mono font-xs text-success" style={{ marginTop: '0.5rem' }}>
-                ✓ MODEL LOADED | ✓ INFERENCE AVAILABLE
+                MODEL LOADED | INFERENCE AVAILABLE
+              </div>
+            </div>
+          ) : isRestoredUnverified ? (
+            <div className="alert-box warning" data-testid="restored-banner">
+              <strong>Canonical Artifact Restored (Re-Verification Required):</strong>
+              <div className="break-all" style={{ marginTop: '0.25rem' }}>
+                Canonical SHA-256: <code>{testResult.canonical_hash}</code>
+              </div>
+              <div className="font-mono font-xs" style={{ marginTop: '0.5rem' }}>
+                Status: UNVERIFIED | Memory: UNLOADED (Verify and load model to resume inference)
               </div>
             </div>
           ) : null}
-
-          {/* Technical Note Box */}
-          <div
-            className="evaluator-explanation-box"
-            data-testid="evaluator-explanation-box"
-            style={{ marginTop: '1.25rem', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', padding: '0.75rem', borderRadius: '4px' }}
-          >
-            <h5 style={{ margin: '0 0 0.35rem 0', color: 'var(--text-primary)', fontSize: '0.8rem' }}>Controlled Security Test Architecture</h5>
-            <p className="text-secondary font-xs" style={{ margin: 0, lineHeight: '1.4' }}>
-              The fail-closed verification gate recalculates SHA-256 prior to model loading into memory. Any mismatch against <code>ModelRegistry.sol</code> terminates deserialization and prevents execution of untrusted machine learning binaries.
-            </p>
-          </div>
         </div>
       </div>
     </div>

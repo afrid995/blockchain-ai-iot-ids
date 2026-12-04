@@ -1,18 +1,11 @@
 import React from 'react';
-import { AnalyticsSection } from './AnalyticsSection';
 
 /**
- * Page 6 — Research Results:
- * Empirical benchmark evidence from experimental evaluations on UNSW-NB15.
- * Clearly separated from session-based operational IDS console workflows.
+ * Empirical Research Results:
+ * Benchmark evaluation metrics on UNSW-NB15 (N = 175,341 flows) and local EVM provenance latency.
+ * Strictly separated from operational session analytics (which live in Dashboard).
  */
-export function ResearchResults({
-  events = [],
-  totalEventsCount = 0,
-  isLoading = false,
-  error = null,
-  onRefresh,
-}) {
+export function ResearchResults() {
   return (
     <div className="research-results-page" data-testid="research-results-page">
       {/* Section Header */}
@@ -216,15 +209,6 @@ export function ResearchResults({
           </p>
         </div>
       </div>
-
-      {/* Operational Session Analytics */}
-      <AnalyticsSection
-        events={events}
-        totalEventsCount={totalEventsCount}
-        isLoading={isLoading}
-        error={error}
-        onRefresh={onRefresh}
-      />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { getAnalyticsSummary } from '../utils/analytics';
+import { Icon } from './Icon';
 
 /**
  * Analytics and operational audit visualization component (Phase 5B).
@@ -22,10 +23,11 @@ export function AnalyticsSection({
       <div className="card-header">
         <div>
           <h2 className="card-title">
-            <span>📊</span> Dashboard Analytics &amp; Audit Visualization
+            <Icon name="barChart" size={16} />
+            <span>Session Analytics &amp; Audit Distribution</span>
           </h2>
           <p className="card-subtitle">
-            Aggregate operational metrics derived from currently loaded security audit records
+            Derived from loaded audit records ({events.length} of {totalEventsCount} events)
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -48,7 +50,10 @@ export function AnalyticsSection({
                   <span className="spinner" /> Refreshing...
                 </>
               ) : (
-                <>🔄 Refresh Analytics</>
+                <>
+                  <Icon name="refresh" size={14} />
+                  <span>Refresh Analytics</span>
+                </>
               )}
             </button>
           )}

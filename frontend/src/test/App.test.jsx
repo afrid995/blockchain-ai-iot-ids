@@ -116,7 +116,7 @@ describe('Phase 5A Frontend React Dashboard Tests', () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Hash Mismatch/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Hash Mismatch/i).length).toBeGreaterThan(0);
       expect(screen.getByText(/Unloaded \(Inference Blocked\)/i)).toBeInTheDocument();
     });
 
@@ -131,8 +131,15 @@ describe('Phase 5A Frontend React Dashboard Tests', () => {
 
   it('5. Prediction result is displayed correctly with classification, confidence, and latency', async () => {
     vi.spyOn(api, 'getHealth').mockResolvedValue(mockHealth);
-    vi.spyOn(api, 'getModelStatus').mockResolvedValue(mockModelStatusVerified);
+    vi.spyOn(api, 'getModelStatus').mockImplementation(async (target) =>
+      target === 'stage2'
+        ? { ...mockModelStatusVerified, model_id: 'iot-ids-attack-classifier', verification_status: 'UNVERIFIED', is_loaded: false }
+        : mockModelStatusVerified
+    );
     vi.spyOn(api, 'getAuditEvents').mockResolvedValue(mockAuditData);
+    vi.spyOn(api, 'predictHierarchical').mockRejectedValue(
+      new ApiError('Stage 2 model is not loaded.', 503)
+    );
     vi.spyOn(api, 'predict').mockResolvedValue({
       prediction: 'Attack',
       prediction_code: 1,
@@ -146,6 +153,10 @@ describe('Phase 5A Frontend React Dashboard Tests', () => {
     });
 
     render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('header-verification-status')).toHaveTextContent('VERIFIED');
+    });
 
     const predictBtn = screen.getByTestId('predict-btn');
     fireEvent.click(predictBtn);

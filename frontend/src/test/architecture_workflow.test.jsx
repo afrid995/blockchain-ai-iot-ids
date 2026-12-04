@@ -269,7 +269,7 @@ describe('Phase 7B.6 Production-Style IDS Operations Console Tests', () => {
     fireEvent.click(screen.getByTestId('predict-btn'));
 
     await waitFor(() => {
-      expect(screen.getByText(/Human operator approval strictly required/i)).toBeInTheDocument();
+      expect(screen.getByText(/Human operator approval required/i)).toBeInTheDocument();
       expect(screen.getByText(/Automated remediation is disabled/i)).toBeInTheDocument();
     });
   });

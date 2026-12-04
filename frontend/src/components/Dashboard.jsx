@@ -1,12 +1,35 @@
 import React from 'react';
 import { aggregatePredictions, aggregateVerifications } from '../utils/analytics';
+import { AnalyticsSection } from './AnalyticsSection';
+import { Icon } from './Icon';
+
+function formatEventDetails(evt) {
+  if (evt.prediction) {
+    const cat = evt.details?.final_category || evt.details?.stage2_prediction || evt.prediction;
+    return cat !== evt.prediction ? `${evt.prediction} (${cat})` : evt.prediction;
+  }
+  if (evt.details?.action_taken) {
+    return evt.details.action_taken;
+  }
+  if (evt.details?.cryptographic_integrity) {
+    return `Integrity: ${evt.details.cryptographic_integrity}`;
+  }
+  if (evt.details?.message) {
+    return evt.details.message;
+  }
+  return '—';
+}
 
 export function Dashboard({
   health,
   modelStatus,
-  stage2Status,
   auditEvents = [],
   auditTotal = 0,
+  analyticsEvents = [],
+  analyticsTotal = 0,
+  isLoadingAnalytics = false,
+  analyticsError = null,
+  onRefreshAnalytics,
   onNavigate,
 }) {
   const isAppRunning = health?.application_status === 'running';
@@ -25,12 +48,11 @@ export function Dashboard({
   const verificationSuccessCount = verifSummary.successCount;
   const verificationFailureCount = verifSummary.failureCount;
 
-  // Format timestamp helper
   const formatTime = (ts) => {
     if (!ts) return '—';
     try {
       const d = new Date(ts);
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      return d.toISOString().replace('T', ' ').slice(11, 19) + ' UTC';
     } catch {
       return String(ts);
     }
@@ -38,60 +60,68 @@ export function Dashboard({
 
   return (
     <div className="dashboard-page" data-testid="dashboard-page">
-      {/* Page Header */}
       <div className="console-section-header">
         <div>
           <h2 className="console-title">Security Operations Dashboard</h2>
           <p className="console-subtitle">
-            Operational status and telemetry for blockchain-backed model provenance and off-chain intrusion detection.
+            System readiness, model provenance gate, and dataset-derived session telemetry.
           </p>
         </div>
+        <span className="badge badge-secondary">Off-Chain Inference</span>
       </div>
 
       {/* 1. System Status Grid */}
       <div className="system-status-grid" data-testid="system-status-grid">
         <div className="status-card" data-testid="status-card-app">
           <div className="card-header-sm">
-            <span className="card-title-sm">APPLICATION SERVICE</span>
+            <span className="card-title-sm">Application Service</span>
             <span className={`status-dot ${isAppRunning ? 'online' : 'offline'}`} />
           </div>
           <div className="card-value-large font-mono">
             {health?.application_status?.toUpperCase() || 'OFFLINE'}
           </div>
           <div className="card-footer-meta">
-            FastAPI REST Server: <code>127.0.0.1:8000</code>
+            FastAPI: <code>127.0.0.1:8000</code>
           </div>
         </div>
 
         <div className="status-card" data-testid="status-card-blockchain">
           <div className="card-header-sm">
-            <span className="card-title-sm">BLOCKCHAIN REGISTRY</span>
+            <span className="card-title-sm">Blockchain Registry</span>
             <span className={`status-dot ${isBlockchainConnected ? 'online' : 'offline'}`} />
           </div>
           <div className="card-value-large font-mono">
             {isBlockchainConnected ? 'CONNECTED' : 'DISCONNECTED'}
           </div>
           <div className="card-footer-meta">
-            Control-Plane: <code>ModelRegistry.sol</code>
+            Contract: <code>ModelRegistry.sol</code>
           </div>
         </div>
 
         <div className="status-card" data-testid="status-card-model">
           <div className="card-header-sm">
-            <span className="card-title-sm">MODEL PROVENANCE GATE</span>
-            <span className={`status-dot ${verificationStatus === 'VERIFIED' ? 'online' : verificationStatus === 'HASH_MISMATCH' ? 'offline' : 'warning'}`} />
+            <span className="card-title-sm">Model Provenance Gate</span>
+            <span
+              className={`status-dot ${
+                verificationStatus === 'VERIFIED'
+                  ? 'online'
+                  : verificationStatus === 'HASH_MISMATCH'
+                  ? 'offline'
+                  : 'warning'
+              }`}
+            />
           </div>
           <div className="card-value-large font-mono" data-testid="dashboard-verification-status">
             {verificationStatus}
           </div>
           <div className="card-footer-meta">
-            Memory Engine: <strong>{isModelLoaded ? 'LOADED (Active)' : 'UNLOADED (Locked)'}</strong>
+            Memory: <strong>{isModelLoaded ? 'LOADED (Active)' : 'UNLOADED (Locked)'}</strong>
           </div>
         </div>
 
         <div className="status-card" data-testid="status-card-identity">
           <div className="card-header-sm">
-            <span className="card-title-sm">ACTIVE DETECTOR ID</span>
+            <span className="card-title-sm">Active Detector</span>
             <span className="badge badge-info">Stage 1</span>
           </div>
           <div className="card-value-medium font-mono" data-testid="dashboard-model-id">
@@ -103,55 +133,66 @@ export function Dashboard({
         </div>
       </div>
 
-      {/* 2. Detection Summary (Session Summary) */}
-      <div className="console-panel" style={{ marginTop: '1.5rem' }} data-testid="detection-summary-panel">
+      {/* 2. Detection & Verification Summary */}
+      <div className="console-panel" style={{ marginTop: '1.25rem' }} data-testid="detection-summary-panel">
         <div className="panel-header">
           <div>
             <h3 className="panel-title">Detection &amp; Verification Summary</h3>
-            <p className="panel-subtitle">Current session aggregates derived from verified operational audit records.</p>
+            <p className="panel-subtitle">Derived from loaded operational audit records (UNSW-NB15 dataset evaluations).</p>
           </div>
-          <span className="badge badge-secondary">Recorded Events</span>
+          <span className="badge badge-secondary">Session Scope</span>
         </div>
 
         <div className="summary-metrics-row">
           <div className="summary-metric-box">
-            <span className="summary-label">TOTAL PREDICTIONS</span>
+            <span className="summary-label">Total Predictions</span>
             <span className="summary-number font-mono" data-testid="summary-total-predictions">{totalPredictions}</span>
-            <span className="summary-subtext">Off-chain flow evaluations</span>
+            <span className="summary-subtext">Off-chain evaluations</span>
           </div>
 
           <div className="summary-metric-box">
-            <span className="summary-label">BENIGN FLOWS</span>
-            <span className="summary-number font-mono" style={{ color: '#4ade80' }} data-testid="summary-benign-count">{benignCount}</span>
-            <span className="summary-subtext">Classified normal traffic</span>
+            <span className="summary-label">Benign Flows</span>
+            <span className="summary-number font-mono text-success" data-testid="summary-benign-count">{benignCount}</span>
+            <span className="summary-subtext">Normal traffic</span>
           </div>
 
           <div className="summary-metric-box">
-            <span className="summary-label">ATTACK DETECTIONS</span>
-            <span className="summary-number font-mono" style={{ color: '#f87171' }} data-testid="summary-attack-count">{attackCount}</span>
-            <span className="summary-subtext">Gated to Stage 2 multiclass</span>
+            <span className="summary-label">Attack Detections</span>
+            <span className="summary-number font-mono text-danger" data-testid="summary-attack-count">{attackCount}</span>
+            <span className="summary-subtext">Routed to Stage 2</span>
           </div>
 
           <div className="summary-metric-box">
-            <span className="summary-label">PROVENANCE CHECKS</span>
-            <span className="summary-number font-mono" style={{ color: '#60a5fa' }}>{totalVerifications}</span>
-            <span className="summary-subtext">{verificationSuccessCount} verified / {verificationFailureCount} alerts</span>
+            <span className="summary-label">Provenance Checks</span>
+            <span className="summary-number font-mono" style={{ color: 'var(--accent-blue)' }}>{totalVerifications}</span>
+            <span className="summary-subtext">{verificationSuccessCount} verified / {verificationFailureCount} failed</span>
           </div>
 
           <div className="summary-metric-box">
-            <span className="summary-label">TOTAL AUDIT EVENTS</span>
+            <span className="summary-label">Total Audit Events</span>
             <span className="summary-number font-mono">{auditTotal}</span>
-            <span className="summary-subtext">Persistent local SQLite log</span>
+            <span className="summary-subtext">Local SQLite store</span>
           </div>
         </div>
       </div>
 
-      {/* 3. Recent Security Events Table */}
-      <div className="console-panel" style={{ marginTop: '1.5rem' }} data-testid="recent-events-panel">
+      {/* 3. Operational Analytics & Audit Visualization */}
+      <div style={{ marginTop: '1.25rem' }}>
+        <AnalyticsSection
+          events={analyticsEvents.length > 0 ? analyticsEvents : auditEvents}
+          totalEventsCount={analyticsTotal || auditTotal}
+          isLoading={isLoadingAnalytics}
+          error={analyticsError}
+          onRefresh={onRefreshAnalytics}
+        />
+      </div>
+
+      {/* 4. Recent Security Events Table */}
+      <div className="console-panel" style={{ marginTop: '1.25rem' }} data-testid="recent-events-panel">
         <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <h3 className="panel-title">Recent Security Events</h3>
-            <p className="panel-subtitle">Chronological ledger of operational verification and classification events.</p>
+            <p className="panel-subtitle">Latest verification and classification records.</p>
           </div>
           {onNavigate && (
             <button
@@ -159,25 +200,26 @@ export function Dashboard({
               onClick={() => onNavigate('audit')}
               data-testid="view-audit-link-btn"
             >
-              View Full Audit Log →
+              <span>Full Audit Log</span>
+              <Icon name="arrowRight" size={14} />
             </button>
           )}
         </div>
 
         {auditEvents.length === 0 ? (
           <div className="empty-state-box">
-            No audit events recorded in this session. Execute flow predictions or model verifications to generate audit records.
+            No audit events recorded. Run model verification or flow inference to populate the log.
           </div>
         ) : (
           <div className="table-responsive">
             <table className="console-table" data-testid="recent-events-table">
               <thead>
                 <tr>
-                  <th style={{ width: '120px' }}>TIME</th>
-                  <th style={{ width: '220px' }}>EVENT</th>
-                  <th style={{ width: '130px' }}>STATUS</th>
-                  <th>TARGET MODEL</th>
-                  <th>DETAILS</th>
+                  <th style={{ width: '110px' }}>Time (UTC)</th>
+                  <th style={{ width: '200px' }}>Event</th>
+                  <th style={{ width: '130px' }}>Status</th>
+                  <th style={{ width: '200px' }}>Target Model</th>
+                  <th>Outcome</th>
                 </tr>
               </thead>
               <tbody>
@@ -203,14 +245,8 @@ export function Dashboard({
                     <td className="font-mono font-xs">
                       {evt.model_id ? `${evt.model_id}:${evt.model_version || 'v1.0.0'}` : 'iot-ids-rf:v1.0.0'}
                     </td>
-                    <td className="font-xs text-secondary">
-                      {evt.prediction
-                        ? `Prediction: ${evt.prediction} (${evt.details?.final_category || evt.prediction})`
-                        : evt.details?.action_taken
-                        ? `Action: ${evt.details.action_taken}`
-                        : evt.details?.cryptographic_integrity
-                        ? `Integrity: ${evt.details.cryptographic_integrity}`
-                        : JSON.stringify(evt.details || {})}
+                    <td className="font-xs text-secondary" style={{ maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {formatEventDetails(evt)}
                     </td>
                   </tr>
                 ))}
@@ -220,37 +256,35 @@ export function Dashboard({
         )}
       </div>
 
-      {/* 4. Operational Action Shortcuts */}
-      <div className="shortcuts-row" style={{ marginTop: '1.5rem', display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-        {onNavigate && (
-          <>
-            <button
-              className="btn btn-primary"
-              onClick={() => onNavigate('detection')}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-              data-testid="shortcut-detection-btn"
-            >
-              <span>⚡</span> Analyze Network Flow in Intrusion Detection
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={() => onNavigate('model-security')}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-              data-testid="shortcut-model-security-btn"
-            >
-              <span>🛡️</span> Inspect Cryptographic Model Security &amp; Registry
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={() => onNavigate('security-testing')}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-              data-testid="shortcut-security-testing-btn"
-            >
-              <span>🧪</span> Access Controlled Security Testing Facility
-            </button>
-          </>
-        )}
-      </div>
+      {/* 5. Operational Action Shortcuts */}
+      {onNavigate && (
+        <div className="shortcuts-row" style={{ marginTop: '1.25rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button
+            className="btn btn-primary"
+            onClick={() => onNavigate('detection')}
+            data-testid="shortcut-detection-btn"
+          >
+            <Icon name="zap" size={15} />
+            <span>Intrusion Detection</span>
+          </button>
+          <button
+            className="btn btn-secondary"
+            onClick={() => onNavigate('model-security')}
+            data-testid="shortcut-model-security-btn"
+          >
+            <Icon name="shield" size={15} />
+            <span>Model Security</span>
+          </button>
+          <button
+            className="btn btn-secondary"
+            onClick={() => onNavigate('security-testing')}
+            data-testid="shortcut-security-testing-btn"
+          >
+            <Icon name="flask" size={15} />
+            <span>Security Testing</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

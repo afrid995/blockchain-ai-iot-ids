@@ -193,12 +193,37 @@ export function App() {
     try {
       let result;
       if (mode === 'legacy') {
-        result = await api.predict(features);
+        const legacyRes = await api.predict(features);
+        result = { ...legacyRes, binary_only_mode: true };
       } else {
         try {
           result = await api.predictHierarchical(features);
         } catch (hierErr) {
-          result = await api.predict(features);
+          // Strict allowlist: binary-only fallback is permitted ONLY when:
+          // 1. Stage 1 is verified and loaded
+          // 2. Stage 2 is simply unverified/unloaded (no integrity or registry/RPC/file fault)
+          // 3. The error is specifically HTTP 503 indicating Stage 2 / hierarchical model not loaded
+          const stage1Ready = modelStatus?.verification_status === 'VERIFIED' && isModelLoaded;
+          const s2Status = stage2Status?.verification_status || 'UNVERIFIED';
+          const stage2OrdinaryUnloaded =
+            !stage2Status?.is_loaded && (s2Status === 'UNVERIFIED' || s2Status === 'VERIFIED');
+          const errMsg = hierErr?.message || '';
+          const isExplicit503NotReady =
+            hierErr instanceof ApiError &&
+            hierErr.status === 503 &&
+            !/HASH_MISMATCH|NOT_REGISTERED|BLOCKCHAIN_UNAVAILABLE|FILE_NOT_FOUND|tamper|mismatch/i.test(errMsg) &&
+            /not loaded|not ready|unverified|unloaded|stage 2|hierarchical/i.test(errMsg);
+
+          if (!(stage1Ready && stage2OrdinaryUnloaded && isExplicit503NotReady)) {
+            throw hierErr;
+          }
+
+          const fallbackRes = await api.predict(features);
+          result = {
+            ...fallbackRes,
+            binary_only_mode: true,
+            fallback_reason: errMsg,
+          };
         }
       }
       setPredictionResult(result);
@@ -268,6 +293,11 @@ export function App() {
             stage2Status={stage2Status}
             auditEvents={auditEvents}
             auditTotal={auditTotal}
+            analyticsEvents={analyticsEvents}
+            analyticsTotal={analyticsTotal}
+            isLoadingAnalytics={isLoadingAnalytics}
+            analyticsError={analyticsError}
+            onRefreshAnalytics={loadAnalytics}
             onNavigate={setActiveTab}
           />
         </div>
@@ -329,13 +359,7 @@ export function App() {
 
         {/* PAGE 6: EMPIRICAL RESEARCH RESULTS */}
         <div style={{ display: activeTab === 'research-results' ? 'block' : 'none' }}>
-          <ResearchResults
-            events={analyticsEvents}
-            totalEventsCount={analyticsTotal}
-            isLoading={isLoadingAnalytics}
-            error={analyticsError}
-            onRefresh={loadAnalytics}
-          />
+          <ResearchResults />
         </div>
 
         {/* Operational Console Footer Notice */}

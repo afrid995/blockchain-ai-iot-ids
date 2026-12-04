@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../api/client';
+import { Icon } from './Icon';
 
 const DEFAULT_INITIAL_RECORD = {
   flow_id: 'Record #000001',
@@ -280,17 +281,19 @@ export function IntrusionDetection({
       {/* Section Header */}
       <div className="console-section-header">
         <div>
-          <h2 className="console-title">Authentic Network Traffic Workbench</h2>
+          <h2 className="console-title">Intrusion Detection Workbench</h2>
           <p className="console-subtitle">
-            Explore authentic UNSW-NB15 testing records (N = 175,341) and execute verification-gated hierarchical intrusion classification.
+            UNSW-NB15 testing dataset (N = 175,341) with verification-gated hierarchical classification.
           </p>
         </div>
         <div className="header-status-indicator">
           <span
-            className={`badge ${isModelLoaded ? 'badge-success' : 'badge-danger'}`}
+            className={`badge ${isModelLoaded ? 'badge-verified' : 'badge-danger'}`}
             data-testid="detection-engine-state"
+            style={{ gap: '0.4rem' }}
           >
-            {isModelLoaded ? '● ENGINE READY' : '🔒 ENGINE LOCKED'}
+            <Icon name={isModelLoaded ? 'shieldCheck' : 'lock'} size={13} />
+            <span>{isModelLoaded ? 'ENGINE READY' : 'ENGINE LOCKED'}</span>
           </span>
         </div>
       </div>
@@ -320,7 +323,7 @@ export function IntrusionDetection({
           </div>
           <div className="dataset-meta-item full-width">
             <span className="meta-label">CANONICAL SHA-256 DIGEST</span>
-            <span className="meta-val font-mono font-xs text-muted">
+            <span className="meta-val font-mono font-xs text-muted break-all">
               {datasetInfo.sha256}
             </span>
           </div>
@@ -339,12 +342,11 @@ export function IntrusionDetection({
 
       {/* Model Not Ready / Unloaded Warning */}
       {!isModelLoaded && (
-        <div className="alert-box danger" data-testid="flow-locked-placeholder" style={{ marginBottom: '1.5rem' }}>
+        <div className="alert-box danger" data-testid="flow-locked-placeholder" style={{ marginBottom: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <span style={{ fontSize: '1.4rem' }}>🔒</span>
+            <Icon name="lock" size={18} />
             <div>
-              <strong>MODEL NOT AUTHORIZED:</strong> Network-flow analysis unavailable.
-              Verify and load the authorized model first. Dataset browsing remains accessible below.
+              <strong>MODEL NOT AUTHORIZED:</strong> Verify and load the model before running inference. Dataset browsing remains available.
             </div>
           </div>
         </div>
@@ -484,10 +486,11 @@ export function IntrusionDetection({
                         type="button"
                         className="btn btn-secondary font-xs"
                         onClick={handlePickRandomFlow}
-                        title="Sample a random flow from the authentic 175,341-record testing set"
+                        title="Sample a random flow from the 175,341-record testing set"
                         data-testid="btn-random-flow"
                       >
-                        🎲 Pick Random Flow
+                        <Icon name="shuffle" size={13} />
+                        <span>Pick Random Flow</span>
                       </button>
                       {(filterProto || filterService || filterState || searchQuery) && (
                         <button
@@ -816,7 +819,10 @@ export function IntrusionDetection({
                     <span className="spinner" /> Analyzing Network Flow...
                   </span>
                 ) : (
-                  '⚡ ANALYZE NETWORK FLOW'
+                  <>
+                    <Icon name="zap" size={15} />
+                    <span>ANALYZE NETWORK FLOW</span>
+                  </>
                 )}
               </button>
             </div>
@@ -835,11 +841,11 @@ export function IntrusionDetection({
           </div>
 
           {!predictionResult ? (
-            <div className="empty-state-box" style={{ padding: '3rem 1.5rem' }}>
-              <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📡</div>
-              <strong>Awaiting Network Flow Input</strong>
+            <div className="empty-state-box" style={{ padding: '2.5rem 1.5rem' }}>
+              <Icon name="activity" size={24} style={{ color: 'var(--text-muted)', marginBottom: '0.5rem' }} />
+              <div style={{ fontWeight: 500 }}>Awaiting Network Flow Input</div>
               <p className="text-secondary font-xs" style={{ marginTop: '0.25rem' }}>
-                Select a network traffic record on the left and click "ANALYZE NETWORK FLOW" to execute off-chain classification.
+                Select a record and run analysis to view Stage 1/Stage 2 verdicts and advisory guidance.
               </p>
             </div>
           ) : (
@@ -930,9 +936,18 @@ export function IntrusionDetection({
                     </div>
                   </div>
                 </div>
+              ) : predictionResult.binary_only_mode ||
+                predictionResult.stage1_prediction === 'Attack' ||
+                predictionResult.prediction === 'Attack' ? (
+                <div className="stage2-bypassed-card" style={{ marginTop: '1rem' }} data-testid="binary-only-notice">
+                  <span>
+                    <strong>Binary-Only Mode (Stage 1 Only):</strong> Stage 2 multiclass classification was not executed.
+                    Verify and load Stage 2 (<code>iot-ids-attack-classifier</code>) for attack-category classification.
+                  </span>
+                </div>
               ) : (
                 <div className="stage2-bypassed-card" style={{ marginTop: '1rem' }} data-testid="stage2-bypassed">
-                  <span>ℹ️ <strong>Stage 2 Multiclass Classifier: Bypassed</strong> (Stage 2: BYPASSED — Stage 1 classified this flow as Benign). Normal traffic does not invoke attack categorization.</span>
+                  <span><strong>Stage 2 Multiclass Classifier: Bypassed</strong> (Stage 1 classified flow as Benign).</span>
                 </div>
               )}
 
@@ -941,7 +956,7 @@ export function IntrusionDetection({
                 <div className="advisory-panel" style={{ marginTop: '1rem' }} data-testid="advisory-panel">
                   <div className="advisory-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <span className="advisory-icon">📋</span>
+                      <Icon name="fileText" size={16} />
                       <h4 className="advisory-title">
                         SECURITY ADVISORY: {predictionResult.advisory_recommendation.category}
                       </h4>
@@ -990,20 +1005,21 @@ export function IntrusionDetection({
                     )}
                   </div>
 
-                  <div className="advisory-footer-disclaimer">
-                    <span>⚠️ Human operator approval strictly required. Automated remediation is disabled. Advisory guidance does not execute defensive network modifications.</span>
+                  <div className="advisory-footer-disclaimer" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Icon name="alertTriangle" size={14} />
+                    <span>Human operator approval required. Automated remediation is disabled.</span>
                   </div>
                 </div>
               )}
 
               {/* Ground Truth: Post-Inference Evaluation Only */}
               <div className="eval-ground-truth-box" data-testid="ground-truth-eval-box">
-                <span className="text-muted" style={{ fontWeight: 'bold' }}>GROUND TRUTH — EVALUATION ONLY: </span>
+                <span className="text-muted" style={{ fontWeight: 600 }}>GROUND TRUTH — EVALUATION ONLY: </span>
                 <span className="font-mono font-xs text-secondary" style={{ marginLeft: '0.4rem' }}>
                   {activeFlowData.ground_truth?.attack_cat || 'Normal'} (Label {activeFlowData.ground_truth?.label ?? 0})
                 </span>
                 <p className="font-xs text-muted" style={{ margin: '0.25rem 0 0 0' }}>
-                  This ground-truth label originates from the authentic UNSW-NB15 benchmark testing dataset. It is strictly quarantined from model input features and shown solely for post-inference evaluation.
+                  Quarantined from model input features; shown post-inference for benchmark comparison only.
                 </p>
               </div>
             </div>
