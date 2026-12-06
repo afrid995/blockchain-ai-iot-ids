@@ -454,28 +454,40 @@ def create_app(
     @app.post("/security/test-scenario", tags=["Security Demonstration"])
     async def run_security_test_scenario(req: SecurityTestScenarioRequest):
         """Execute controlled security simulation scenarios for demonstrating fail-closed defense."""
-        scenario = req.scenario
-        temp_dir = settings.PROJECT_ROOT / "ml" / "artifacts" / ".tmp_security_demo"
-        temp_dir.mkdir(parents=True, exist_ok=True)
+        import tempfile
+        from core.hashing import calculate_sha256
 
-        try:
+        scenario = req.scenario
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            temp_dir = Path(tmp_dir)
             if scenario == "tampered_stage1":
                 temp_model = temp_dir / "tampered_ids_model.joblib"
-                with open(settings.MODEL_PATH, "rb") as f_in:
-                    data = bytearray(f_in.read())
+                data = bytearray(settings.MODEL_PATH.read_bytes())
                 data[100] = (data[100] + 1) % 256
-                with open(temp_model, "wb") as f_out:
-                    f_out.write(data)
+                temp_model.write_bytes(data)
 
                 v_res = verification_service.verify(
                     model_path=temp_model,
                     model_id=settings.MODEL_ID,
                     version=settings.MODEL_VERSION,
                 )
-                if temp_model.exists():
-                    temp_model.unlink()
                 with lifecycle_lock:
                     model_service.apply_security_fault_state(v_res["status"])
+                audit_service.log_event(
+                    event_type="MODEL_REPLACEMENT_DETECTED",
+                    status="WARNING",
+                    model_id=settings.MODEL_ID,
+                    model_version=settings.MODEL_VERSION,
+                    verification_status=v_res["status"],
+                    details={
+                        "scenario": scenario,
+                        "registered_hash": v_res.get("registered_hash"),
+                        "observed_hash": v_res.get("local_hash"),
+                        "action_taken": "MODEL_LOAD_BLOCKED",
+                        "reason": "Controlled Stage 1 replacement detected HASH_MISMATCH.",
+                    },
+                )
                 return {
                     "scenario": scenario,
                     "status": v_res["status"],
@@ -483,6 +495,7 @@ def create_app(
                     "model_id": settings.MODEL_ID,
                     "version": settings.MODEL_VERSION,
                     "local_hash": v_res.get("local_hash"),
+                    "observed_hash": v_res.get("local_hash"),
                     "registered_hash": v_res.get("registered_hash"),
                     "action_taken": "MODEL_LOAD_BLOCKED",
                     "downstream_state": "LOCKED",
@@ -491,21 +504,31 @@ def create_app(
 
             elif scenario == "tampered_stage2":
                 temp_model = temp_dir / "tampered_attack_classifier.joblib"
-                with open(settings.STAGE2_MODEL_PATH, "rb") as f_in:
-                    data = bytearray(f_in.read())
+                data = bytearray(settings.STAGE2_MODEL_PATH.read_bytes())
                 data[100] = (data[100] + 1) % 256
-                with open(temp_model, "wb") as f_out:
-                    f_out.write(data)
+                temp_model.write_bytes(data)
 
                 v_res = verification_service.verify(
                     model_path=temp_model,
                     model_id=settings.STAGE2_MODEL_ID,
                     version=settings.STAGE2_MODEL_VERSION,
                 )
-                if temp_model.exists():
-                    temp_model.unlink()
                 with lifecycle_lock:
                     stage2_model_service.apply_security_fault_state(v_res["status"])
+                audit_service.log_event(
+                    event_type="MODEL_REPLACEMENT_DETECTED",
+                    status="WARNING",
+                    model_id=settings.STAGE2_MODEL_ID,
+                    model_version=settings.STAGE2_MODEL_VERSION,
+                    verification_status=v_res["status"],
+                    details={
+                        "scenario": scenario,
+                        "registered_hash": v_res.get("registered_hash"),
+                        "observed_hash": v_res.get("local_hash"),
+                        "action_taken": "STAGE2_LOAD_BLOCKED",
+                        "reason": "Controlled Stage 2 replacement detected HASH_MISMATCH; hierarchical inference and automatic binary fallback blocked.",
+                    },
+                )
                 return {
                     "scenario": scenario,
                     "status": v_res["status"],
@@ -513,10 +536,11 @@ def create_app(
                     "model_id": settings.STAGE2_MODEL_ID,
                     "version": settings.STAGE2_MODEL_VERSION,
                     "local_hash": v_res.get("local_hash"),
+                    "observed_hash": v_res.get("local_hash"),
                     "registered_hash": v_res.get("registered_hash"),
                     "action_taken": "STAGE2_LOAD_BLOCKED",
                     "downstream_state": "LOCKED",
-                    "message": "Tampered Stage 2 model rejected (HASH_MISMATCH). Stage 2 loading blocked fail-closed."
+                    "message": "Tampered Stage 2 model rejected (HASH_MISMATCH). Stage 2 loading and automatic binary fallback blocked fail-closed."
                 }
 
             elif scenario == "unregistered_version":
@@ -534,6 +558,7 @@ def create_app(
                     "model_id": settings.MODEL_ID,
                     "version": "v9.9.9",
                     "local_hash": v_res.get("local_hash"),
+                    "observed_hash": v_res.get("local_hash"),
                     "registered_hash": None,
                     "action_taken": "MODEL_LOAD_BLOCKED",
                     "downstream_state": "LOCKED",
@@ -549,6 +574,19 @@ def create_app(
                 )
                 with lifecycle_lock:
                     model_service.apply_security_fault_state(v_res["status"])
+                audit_service.log_event(
+                    event_type="MODEL_LOAD_BLOCKED",
+                    status="WARNING",
+                    model_id=settings.MODEL_ID,
+                    model_version=settings.MODEL_VERSION,
+                    verification_status=v_res["status"],
+                    details={
+                        "scenario": scenario,
+                        "target_path": str(missing_path.name),
+                        "action_taken": "MODEL_LOAD_BLOCKED",
+                        "reason": "Controlled missing artifact scenario returned FILE_NOT_FOUND.",
+                    },
+                )
                 return {
                     "scenario": scenario,
                     "status": v_res["status"],
@@ -620,10 +658,6 @@ def create_app(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Unknown scenario '{scenario}'. Supported: 'tampered_stage1', 'tampered_stage2', 'unregistered_version', 'missing_artifact', 'legitimate'."
                 )
-        finally:
-            if temp_dir.exists():
-                import shutil
-                shutil.rmtree(temp_dir, ignore_errors=True)
 
     @app.post(
         "/demo/model-replacement",
@@ -722,6 +756,17 @@ def create_app(
         version = settings.MODEL_VERSION
 
         if not canonical_path.exists():
+            with lifecycle_lock:
+                model_service.apply_security_fault_state("FILE_NOT_FOUND")
+                stage2_model_service.unload_model()
+            audit_service.log_event(
+                event_type="MODEL_LOAD_BLOCKED",
+                status="ERROR",
+                model_id=model_id,
+                model_version=version,
+                verification_status="FILE_NOT_FOUND",
+                details={"scenario": "model_replacement_reset", "reason": "Canonical Stage 1 artifact missing."},
+            )
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"Canonical model artifact missing at {canonical_path}",
@@ -731,9 +776,66 @@ def create_app(
         expected_sha = "dc5e16889ea247a4aa275f44a1b864c63f190bbdd1d1d4a68f1e1345a252e7c5"
 
         if canonical_sha != expected_sha:
+            with lifecycle_lock:
+                model_service.apply_security_fault_state("HASH_MISMATCH")
+                stage2_model_service.unload_model()
+            audit_service.log_event(
+                event_type="MODEL_LOAD_BLOCKED",
+                status="ERROR",
+                model_id=model_id,
+                model_version=version,
+                verification_status="HASH_MISMATCH",
+                details={
+                    "scenario": "model_replacement_reset",
+                    "observed_hash": canonical_sha,
+                    "expected_hash": expected_sha,
+                    "reason": "Canonical Stage 1 hash mismatch during restoration.",
+                },
+            )
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"CRITICAL: Canonical model hash {canonical_sha} does not match expected {expected_sha}",
+                detail=f"CRITICAL: Canonical Stage 1 model hash {canonical_sha} does not match expected {expected_sha}",
+            )
+
+        stage2_path = settings.STAGE2_MODEL_PATH
+        expected_s2_sha = "596b98ce0b9ed9bb80c04cea7790d81ec77c6e4470030c32b3739ef007703208"
+        if not stage2_path.exists():
+            with lifecycle_lock:
+                model_service.unload_model()
+                stage2_model_service.apply_security_fault_state("FILE_NOT_FOUND")
+            audit_service.log_event(
+                event_type="MODEL_LOAD_BLOCKED",
+                status="ERROR",
+                model_id=settings.STAGE2_MODEL_ID,
+                model_version=settings.STAGE2_MODEL_VERSION,
+                verification_status="FILE_NOT_FOUND",
+                details={"scenario": "model_replacement_reset", "reason": "Canonical Stage 2 artifact missing."},
+            )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Canonical Stage 2 model artifact missing at {stage2_path}",
+            )
+        stage2_sha = calculate_sha256(stage2_path)
+        if stage2_sha != expected_s2_sha:
+            with lifecycle_lock:
+                model_service.unload_model()
+                stage2_model_service.apply_security_fault_state("HASH_MISMATCH")
+            audit_service.log_event(
+                event_type="MODEL_LOAD_BLOCKED",
+                status="ERROR",
+                model_id=settings.STAGE2_MODEL_ID,
+                model_version=settings.STAGE2_MODEL_VERSION,
+                verification_status="HASH_MISMATCH",
+                details={
+                    "scenario": "model_replacement_reset",
+                    "observed_hash": stage2_sha,
+                    "expected_hash": expected_s2_sha,
+                    "reason": "Canonical Stage 2 hash mismatch during restoration.",
+                },
+            )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"CRITICAL: Canonical Stage 2 model hash {stage2_sha} does not match expected {expected_s2_sha}",
             )
 
         if reload:
