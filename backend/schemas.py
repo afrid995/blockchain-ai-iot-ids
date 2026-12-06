@@ -198,6 +198,19 @@ class SecurityEventsListResponse(BaseModel):
     events: List[SecurityEventSchema]
 
 
+class AuditSummaryResponse(BaseModel):
+    """Full-history operational summary across the persistent SQLite audit store."""
+    total_events: int
+    total_predictions: int
+    benign_predictions: int
+    attack_predictions: int
+    other_predictions: int = 0
+    total_verifications: int
+    successful_verifications: int
+    failed_verifications: int
+    summary_scope: str = "complete_audit_history"
+
+
 class DatasetFlowSummary(BaseModel):
     """Compact summary of network flow characteristics."""
     protocol: str

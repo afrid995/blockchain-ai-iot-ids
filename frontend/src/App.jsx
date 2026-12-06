@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api, ApiError } from './api/client';
 import { Header } from './components/Header';
 import { Navigation } from './components/Navigation';
@@ -47,8 +47,37 @@ export function App() {
   // Analytics states
   const [analyticsEvents, setAnalyticsEvents] = useState([]);
   const [analyticsTotal, setAnalyticsTotal] = useState(0);
+  const [analyticsTruncated, setAnalyticsTruncated] = useState(false);
+  const [analyticsMaxEvents, setAnalyticsMaxEvents] = useState(2000);
   const [isLoadingAnalytics, setIsLoadingAnalytics] = useState(false);
   const [analyticsError, setAnalyticsError] = useState(null);
+
+  // Full-history Dashboard summary state (Finding F)
+  const [auditSummary, setAuditSummary] = useState(null);
+  const [isLoadingSummary, setIsLoadingSummary] = useState(false);
+  const [summaryError, setSummaryError] = useState(null);
+
+  // Monotonic request & invalidation guards (Finding E)
+  const authEpochRef = useRef(0);
+  const inputRevisionRef = useRef(0);
+  const predictRequestIdRef = useRef(0);
+  const summaryRequestIdRef = useRef(0);
+  const statusRequestIdRef = useRef(0);
+  const modelStatusRef = useRef(null);
+  const stage2StatusRef = useRef(null);
+  const isModelLoadedRef = useRef(false);
+
+  useEffect(() => {
+    modelStatusRef.current = modelStatus;
+  }, [modelStatus]);
+
+  useEffect(() => {
+    stage2StatusRef.current = stage2Status;
+  }, [stage2Status]);
+
+  useEffect(() => {
+    isModelLoadedRef.current = isModelLoaded;
+  }, [isModelLoaded]);
 
   // Fetch audit records for table & aggregates
   const loadAuditEvents = useCallback(async (limit = 10, offset = 0, filter = '') => {
@@ -65,7 +94,27 @@ export function App() {
     }
   }, []);
 
-  // Fetch analytics records (comprehensive audit events for dashboard analytics)
+  // Fetch full-history audit summary for Dashboard cards
+  const loadAuditSummary = useCallback(async () => {
+    if (typeof api.getAuditSummary !== 'function') return;
+    const reqId = ++summaryRequestIdRef.current;
+    setIsLoadingSummary(true);
+    setSummaryError(null);
+    try {
+      const data = await api.getAuditSummary();
+      if (reqId !== summaryRequestIdRef.current) return;
+      setAuditSummary(data);
+    } catch (err) {
+      if (reqId !== summaryRequestIdRef.current) return;
+      setSummaryError(err.message || 'Failed to load operational audit summary');
+    } finally {
+      if (reqId === summaryRequestIdRef.current) {
+        setIsLoadingSummary(false);
+      }
+    }
+  }, []);
+
+  // Fetch analytics records (bounded audit events for dashboard distribution charts)
   const loadAnalytics = useCallback(async () => {
     setIsLoadingAnalytics(true);
     setAnalyticsError(null);
@@ -73,13 +122,22 @@ export function App() {
       const data = typeof api.getAllAuditEvents === 'function'
         ? await api.getAllAuditEvents(500)
         : await api.getAuditEvents(100, 0, null);
-      setAnalyticsEvents(data?.events || []);
-      setAnalyticsTotal(data?.total || 0);
+      const loaded = data?.events || [];
+      const total = data?.total || 0;
+      const maxEv = data?.maxEvents || 2000;
+      setAnalyticsEvents(loaded);
+      setAnalyticsTotal(total);
+      setAnalyticsMaxEvents(maxEv);
+      setAnalyticsTruncated(Boolean(data?.truncated ?? (total > loaded.length)));
     } catch (err) {
       try {
         const fallbackData = await api.getAuditEvents(100, 0, null);
-        setAnalyticsEvents(fallbackData?.events || []);
-        setAnalyticsTotal(fallbackData?.total || 0);
+        const loaded = fallbackData?.events || [];
+        const total = fallbackData?.total || 0;
+        setAnalyticsEvents(loaded);
+        setAnalyticsTotal(total);
+        setAnalyticsMaxEvents(100);
+        setAnalyticsTruncated(total > loaded.length);
       } catch (fallbackErr) {
         setAnalyticsError(err.message || fallbackErr.message || 'Failed to load analytics data');
       }
@@ -88,8 +146,9 @@ export function App() {
     }
   }, []);
 
-  // Fetch all system telemetry
+  // Fetch all system telemetry with monotonic status-request guard (prevents delayed status overwrite)
   const loadAll = useCallback(async () => {
+    const statusReqId = ++statusRequestIdRef.current;
     setIsRefreshing(true);
     setGeneralError(null);
     try {
@@ -97,29 +156,68 @@ export function App() {
         api.getHealth(),
         api.getModelStatus('stage1'),
       ]);
+      if (statusReqId !== statusRequestIdRef.current) return;
+
       setHealth(healthData);
       setModelStatus(statusData);
-      setIsModelLoaded(Boolean(statusData?.is_loaded));
+      const s1Loaded = Boolean(statusData?.is_loaded);
+      setIsModelLoaded(s1Loaded);
 
+      let s2Data = null;
       try {
-        const s2Data = await api.getModelStatus('stage2');
+        s2Data = await api.getModelStatus('stage2');
+        if (statusReqId !== statusRequestIdRef.current) return;
         setStage2Status(s2Data);
       } catch {
-        // Stage 2 may not be standalone queryable in all configurations
+        if (statusReqId !== statusRequestIdRef.current) return;
+        setStage2Status(null);
+      }
+
+      const stage2FaultStatuses = new Set([
+        'HASH_MISMATCH',
+        'NOT_REGISTERED',
+        'BLOCKCHAIN_UNAVAILABLE',
+        'FILE_NOT_FOUND',
+        'SYSTEM_ERROR',
+      ]);
+      const s2Fault = Boolean(s2Data && stage2FaultStatuses.has(s2Data.verification_status));
+
+      // Invalidate active prediction if Stage 1 is unverified/unloaded OR Stage 2 entered a security/load fault.
+      // Ordinary Stage 2 UNVERIFIED / VERIFIED-unloaded preserves valid Stage 1 binary-only predictions.
+      if (!s1Loaded || statusData?.verification_status !== 'VERIFIED' || s2Fault) {
+        authEpochRef.current += 1;
+        setPredictionResult(null);
+        setPredictionError(null);
+        setIsPredicting(false);
+        if (!s1Loaded || statusData?.verification_status !== 'VERIFIED') {
+          setLastVerifyResult((prev) =>
+            prev && (prev.model_id === 'iot-ids-rf' || prev.model_id === 'stage1') ? null : prev
+          );
+        }
+      }
+      if (s2Data && s2Data?.verification_status !== 'VERIFIED') {
+        setLastVerifyResult((prev) =>
+          prev && (prev.model_id === 'iot-ids-attack-classifier' || prev.model_id === 'stage2') ? null : prev
+        );
       }
 
       await Promise.all([
+        loadAuditSummary(),
         loadAnalytics(),
         loadAuditEvents(auditLimit, auditOffset, auditFilter),
       ]);
     } catch (err) {
+      if (statusReqId !== statusRequestIdRef.current) return;
+      setHealth(null);
       setGeneralError(
         `Backend Connection Alert: ${err.message}. Verify that the FastAPI backend server is running on http://127.0.0.1:8000.`
       );
     } finally {
-      setIsRefreshing(false);
+      if (statusReqId === statusRequestIdRef.current) {
+        setIsRefreshing(false);
+      }
     }
-  }, [loadAnalytics, loadAuditEvents, auditLimit, auditOffset, auditFilter]);
+  }, [loadAuditSummary, loadAnalytics, loadAuditEvents, auditLimit, auditOffset, auditFilter]);
 
   // Initial application mount: reset model authorization session and load system telemetry
   useEffect(() => {
@@ -128,6 +226,10 @@ export function App() {
     const initializeSession = async () => {
       setIsRefreshing(true);
       setGeneralError(null);
+      authEpochRef.current += 1;
+      setPredictionResult(null);
+      setPredictionError(null);
+      setLastVerifyResult(null);
       try {
         // Step 1: Explicitly reset backend model authorization state on fresh session/reload
         await api.resetModelSession();
@@ -161,15 +263,43 @@ export function App() {
     try {
       const result = await api.verifyModel(target);
       setLastVerifyResult(result);
+      if (!result?.verified) {
+        authEpochRef.current += 1;
+        setPredictionResult(null);
+        setPredictionError(null);
+      }
       await loadAll();
       return result;
     } catch (err) {
+      authEpochRef.current += 1;
+      setPredictionResult(null);
+      setPredictionError(null);
       setVerificationError(err.message || 'Verification request failed.');
       throw err;
     } finally {
       setIsVerifying(false);
     }
   };
+
+  // Explicit invalidation hook when authorization resets, tampers, or restores begin
+  const handleInvalidateAuthorization = useCallback(() => {
+    authEpochRef.current += 1;
+    predictRequestIdRef.current += 1;
+    statusRequestIdRef.current += 1;
+    setPredictionResult(null);
+    setPredictionError(null);
+    setIsPredicting(false);
+    setLastVerifyResult(null);
+  }, []);
+
+  // Explicit invalidation hook when flow input changes or resets
+  const handleInvalidatePredictionInput = useCallback(() => {
+    inputRevisionRef.current += 1;
+    predictRequestIdRef.current += 1;
+    setPredictionResult(null);
+    setPredictionError(null);
+    setIsPredicting(false);
+  }, []);
 
   // Handle explicit model load
   const handleLoadModel = async (target = null) => {
@@ -179,13 +309,25 @@ export function App() {
       await loadAll();
       return res;
     } catch (err) {
+      authEpochRef.current += 1;
+      setPredictionResult(null);
+      setPredictionError(null);
       setVerificationError(err.message || 'Model load blocked fail-closed.');
       throw err;
     }
   };
 
-  // Handle flow prediction (uses hierarchical endpoint by default)
+  // Handle flow prediction with monotonic request identity & stale-response protection (Finding E)
   const handlePredict = async (features, mode = 'hierarchical') => {
+    const reqId = ++predictRequestIdRef.current;
+    const startAuthEpoch = authEpochRef.current;
+    const startInputRev = inputRevisionRef.current;
+
+    const isObsolete = () =>
+      reqId !== predictRequestIdRef.current ||
+      startAuthEpoch !== authEpochRef.current ||
+      startInputRev !== inputRevisionRef.current;
+
     setIsPredicting(true);
     setPredictionError(null);
     setPredictionResult(null);
@@ -194,19 +336,26 @@ export function App() {
       let result;
       if (mode === 'legacy') {
         const legacyRes = await api.predict(features);
+        if (isObsolete()) return;
         result = { ...legacyRes, binary_only_mode: true };
       } else {
         try {
           result = await api.predictHierarchical(features);
+          if (isObsolete()) return;
         } catch (hierErr) {
+          if (isObsolete()) return;
           // Strict allowlist: binary-only fallback is permitted ONLY when:
-          // 1. Stage 1 is verified and loaded
-          // 2. Stage 2 is simply unverified/unloaded (no integrity or registry/RPC/file fault)
-          // 3. The error is specifically HTTP 503 indicating Stage 2 / hierarchical model not loaded
-          const stage1Ready = modelStatus?.verification_status === 'VERIFIED' && isModelLoaded;
-          const s2Status = stage2Status?.verification_status || 'UNVERIFIED';
+          // 1. Request is still current (not obsolete)
+          // 2. Stage 1 is verified and loaded
+          // 3. Stage 2 is simply unverified/unloaded (no integrity or registry/RPC/file fault)
+          // 4. The error is specifically HTTP 503 indicating Stage 2 / hierarchical model not loaded
+          const curS1 = modelStatusRef.current;
+          const curS2 = stage2StatusRef.current;
+          const curLoaded = isModelLoadedRef.current;
+          const stage1Ready = curS1?.verification_status === 'VERIFIED' && curLoaded;
+          const s2Status = curS2?.verification_status || 'UNVERIFIED';
           const stage2OrdinaryUnloaded =
-            !stage2Status?.is_loaded && (s2Status === 'UNVERIFIED' || s2Status === 'VERIFIED');
+            !curS2?.is_loaded && (s2Status === 'UNVERIFIED' || s2Status === 'VERIFIED');
           const errMsg = hierErr?.message || '';
           const isExplicit503NotReady =
             hierErr instanceof ApiError &&
@@ -219,6 +368,7 @@ export function App() {
           }
 
           const fallbackRes = await api.predict(features);
+          if (isObsolete()) return;
           result = {
             ...fallbackRes,
             binary_only_mode: true,
@@ -226,11 +376,14 @@ export function App() {
           };
         }
       }
+      if (isObsolete()) return;
       setPredictionResult(result);
-      // Refresh audit logs
+      // Refresh audit logs and summary
+      loadAuditSummary();
       loadAuditEvents(auditLimit, auditOffset, auditFilter);
       loadAnalytics();
     } catch (err) {
+      if (isObsolete()) return;
       if (err instanceof ApiError && err.status === 503) {
         setPredictionError(
           `Inference Blocked (HTTP 503): Fail-closed verification gate active. Model is unverified or unloaded.`
@@ -239,7 +392,9 @@ export function App() {
         setPredictionError(err.message || 'Inference execution failed.');
       }
     } finally {
-      setIsPredicting(false);
+      if (reqId === predictRequestIdRef.current) {
+        setIsPredicting(false);
+      }
     }
   };
 
@@ -249,6 +404,7 @@ export function App() {
       <Header
         health={health}
         modelStatus={modelStatus}
+        stage2Status={stage2Status}
         isRefreshing={isRefreshing}
         onRefresh={loadAll}
       />
@@ -291,10 +447,16 @@ export function App() {
             health={health}
             modelStatus={modelStatus}
             stage2Status={stage2Status}
+            auditSummary={auditSummary}
+            isLoadingSummary={isLoadingSummary}
+            summaryError={summaryError}
+            onRefreshSummary={loadAuditSummary}
             auditEvents={auditEvents}
             auditTotal={auditTotal}
             analyticsEvents={analyticsEvents}
             analyticsTotal={analyticsTotal}
+            analyticsTruncated={analyticsTruncated}
+            analyticsMaxEvents={analyticsMaxEvents}
             isLoadingAnalytics={isLoadingAnalytics}
             analyticsError={analyticsError}
             onRefreshAnalytics={loadAnalytics}
@@ -305,12 +467,15 @@ export function App() {
         {/* PAGE 2: INTRUSION DETECTION (PRIMARY WORKBENCH) */}
         <div style={{ display: activeTab === 'detection' ? 'block' : 'none' }}>
           <IntrusionDetection
+            health={health}
             isModelLoaded={isModelLoaded}
             isPredicting={isPredicting}
             onPredict={handlePredict}
+            onInputInvalidate={handleInvalidatePredictionInput}
             predictionResult={predictionResult}
             predictionError={predictionError}
             modelStatus={modelStatus}
+            stage2Status={stage2Status}
           />
         </div>
 
@@ -331,7 +496,10 @@ export function App() {
 
         {/* PAGE 4: SECURITY TESTING FACILITY */}
         <div style={{ display: activeTab === 'security-testing' ? 'block' : 'none' }}>
-          <SecurityTesting onModelStatusRefresh={loadAll} />
+          <SecurityTesting
+            onModelStatusRefresh={loadAll}
+            onAuthorizationInvalidate={handleInvalidateAuthorization}
+          />
         </div>
 
         {/* PAGE 5: LOCAL OPERATIONAL AUDIT LOG */}

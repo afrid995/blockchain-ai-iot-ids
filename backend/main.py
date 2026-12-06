@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 
 from backend.config import settings
 from backend.schemas import (
+    AuditSummaryResponse,
     DatasetInfoResponse,
     DatasetPaginatedResponse,
     DatasetRecordItem,
@@ -911,6 +912,11 @@ def create_app(
             offset=offset,
             events=[SecurityEventSchema(**e) for e in events],
         )
+
+    @app.get("/audit/summary", response_model=AuditSummaryResponse, tags=["Security Audit"])
+    async def get_audit_summary():
+        """Retrieve full-history operational summary statistics from the local SQLite audit store."""
+        return AuditSummaryResponse(**audit_service.get_summary())
 
     @app.get("/audit/events/{event_id}", response_model=SecurityEventSchema, tags=["Security Audit"])
     async def get_audit_event(event_id: str):

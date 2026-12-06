@@ -1,10 +1,12 @@
 import React from 'react';
 import { Icon } from './Icon';
+import { deriveEngineReadiness } from '../utils/engineReadiness';
 
-export function Header({ health, modelStatus, isRefreshing, onRefresh }) {
+export function Header({ health, modelStatus, stage2Status, isRefreshing, onRefresh }) {
   const isBlockchainConnected = health?.blockchain_status === 'connected';
   const isModelLoaded = Boolean(modelStatus?.is_loaded ?? (health?.model_status === 'loaded'));
   const verificationStatus = modelStatus?.verification_status || 'UNVERIFIED';
+  const readiness = deriveEngineReadiness(health, modelStatus, stage2Status);
 
   const getVerificationBadgeClass = () => {
     if (verificationStatus === 'VERIFIED') return 'badge-verified';
@@ -40,9 +42,12 @@ export function Header({ health, modelStatus, isRefreshing, onRefresh }) {
             <span>Blockchain: <strong>{isBlockchainConnected ? 'CONNECTED' : 'DISCONNECTED'}</strong></span>
           </div>
 
-          <div className="health-pill" title="Detection Engine Memory State (Fail-Closed Gate)">
-            <span className={`dot ${isModelLoaded ? 'online' : 'warning'}`} />
+          <div className="health-pill" title={`Detection Engine Posture: ${readiness.label}`}>
+            <span className={`dot ${readiness.tone === 'success' ? 'online' : readiness.tone === 'danger' ? 'offline' : 'warning'}`} />
             <span>Model: <strong>{isModelLoaded ? 'LOADED' : 'UNLOADED'}</strong></span>
+            <span className="font-xs text-muted" data-testid="header-readiness-posture">
+              ({readiness.shortLabel})
+            </span>
           </div>
 
           <button

@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { api } from '../api/client';
 import { Icon } from './Icon';
 
-export function SecurityTesting({ onModelStatusRefresh }) {
+export function SecurityTesting({ onModelStatusRefresh, onAuthorizationInvalidate }) {
   const [isRunningTest, setIsRunningTest] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [testError, setTestError] = useState(null);
   const [showFullHashes, setShowFullHashes] = useState(false);
 
   const handleRunReplacementTest = async () => {
+    if (onAuthorizationInvalidate) onAuthorizationInvalidate();
     setIsRunningTest(true);
     setTestError(null);
     try {
@@ -25,6 +26,7 @@ export function SecurityTesting({ onModelStatusRefresh }) {
   };
 
   const handleRunUnregisteredVersionTest = async () => {
+    if (onAuthorizationInvalidate) onAuthorizationInvalidate();
     setIsRunningTest(true);
     setTestError(null);
     try {
@@ -41,6 +43,7 @@ export function SecurityTesting({ onModelStatusRefresh }) {
   };
 
   const handleRestoreModel = async () => {
+    if (onAuthorizationInvalidate) onAuthorizationInvalidate();
     setIsRunningTest(true);
     setTestError(null);
     try {

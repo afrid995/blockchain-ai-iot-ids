@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../api/client';
 import { Icon } from './Icon';
 
@@ -25,31 +25,41 @@ export function SecuritySolutionOverview({
   const [localVerifyResults, setLocalVerifyResults] = useState({ stage1: null, stage2: null });
   const [showCryptoFullHashes, setShowCryptoFullHashes] = useState(false);
   const [isVerifyingLocal, setIsVerifyingLocal] = useState(false);
+  const verifyReqRef = useRef(0);
 
   // Clear local cached verification results when backend status resets or detects mismatch
   useEffect(() => {
     if (modelStatus?.verification_status !== 'VERIFIED') {
+      verifyReqRef.current += 1;
       setLocalVerifyResults((prev) => ({ ...prev, stage1: null }));
     }
   }, [modelStatus?.verification_status]);
 
   useEffect(() => {
     if (stage2Status?.verification_status !== 'VERIFIED') {
+      verifyReqRef.current += 1;
       setLocalVerifyResults((prev) => ({ ...prev, stage2: null }));
     }
   }, [stage2Status?.verification_status]);
 
   const isStage1 = selectedStage === 'stage1';
-  const activeStatus = isStage1 ? modelStatus : (stage2Status || modelStatus);
+  const activeStatus = isStage1 ? modelStatus : stage2Status;
   const targetModelId = isStage1 ? 'iot-ids-rf' : 'iot-ids-attack-classifier';
+  const backendStatusName = activeStatus?.verification_status || 'UNVERIFIED';
   const stageLocalVerify = localVerifyResults[selectedStage];
-  const activeVerify =
+  const rawActiveVerify =
     (stageLocalVerify && (stageLocalVerify.model_id === targetModelId || stageLocalVerify.model_id === selectedStage)
       ? stageLocalVerify
       : null) ||
     (verifyResult && (verifyResult.model_id === targetModelId || verifyResult.model_id === selectedStage)
       ? verifyResult
       : null);
+  // Prevent stale VERIFIED cache from masking an UNVERIFIED or faulted backend status
+  const activeVerify =
+    rawActiveVerify &&
+    (backendStatusName === 'VERIFIED' || rawActiveVerify.status === backendStatusName)
+      ? rawActiveVerify
+      : null;
 
   const modelId = isStage1
     ? (modelStatus?.model_id || 'iot-ids-rf')
@@ -87,22 +97,27 @@ export function SecuritySolutionOverview({
 
   const handleVerifyAuthorized = async () => {
     const requestedStage = selectedStage;
+    const reqId = ++verifyReqRef.current;
     setIsVerifyingLocal(true);
     try {
       if (onVerify) {
         const res = await onVerify(requestedStage);
-        if (res) {
+        if (reqId === verifyReqRef.current && res) {
           setLocalVerifyResults((prev) => ({ ...prev, [requestedStage]: res }));
         }
       } else {
         const res = await api.verifyModel(requestedStage);
-        setLocalVerifyResults((prev) => ({ ...prev, [requestedStage]: res }));
-        if (onRefreshStatus) await onRefreshStatus();
+        if (reqId === verifyReqRef.current) {
+          setLocalVerifyResults((prev) => ({ ...prev, [requestedStage]: res }));
+          if (onRefreshStatus) await onRefreshStatus();
+        }
       }
     } catch {
       // verification error captured by parent or local
     } finally {
-      setIsVerifyingLocal(false);
+      if (reqId === verifyReqRef.current) {
+        setIsVerifyingLocal(false);
+      }
     }
   };
 

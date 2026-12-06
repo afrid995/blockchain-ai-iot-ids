@@ -85,6 +85,7 @@ export const api = {
   simulateModelReplacement: () => request('/demo/model-replacement', { method: 'POST' }),
   resetModelReplacement: () => request('/demo/model-replacement/reset', { method: 'POST' }),
   simulateUnregisteredVersion: () => request('/demo/unregistered-version', { method: 'POST' }),
+  getAuditSummary: () => request('/audit/summary'),
   getAuditEvents: (limit = 20, offset = 0, eventType = null) => {
     let query = `?limit=${limit}&offset=${offset}`;
     if (eventType) {
@@ -95,15 +96,34 @@ export const api = {
   getAllAuditEvents: async (pageSize = 500, maxEvents = 2000) => {
     const firstPage = await api.getAuditEvents(pageSize, 0, null);
     const total = firstPage?.total || 0;
-    let allEvents = Array.isArray(firstPage?.events) ? [...firstPage.events] : [];
+    const seenIds = new Set();
+    let allEvents = [];
+    for (const ev of (Array.isArray(firstPage?.events) ? firstPage.events : [])) {
+      if (ev?.event_id) {
+        if (seenIds.has(ev.event_id)) continue;
+        seenIds.add(ev.event_id);
+      }
+      allEvents.push(ev);
+    }
 
     let currentOffset = pageSize;
-    while (allEvents.length < total && allEvents.length < maxEvents) {
+    while (allEvents.length < total && allEvents.length < maxEvents && currentOffset < total) {
       const nextPage = await api.getAuditEvents(pageSize, currentOffset, null);
       const nextBatch = Array.isArray(nextPage?.events) ? nextPage.events : [];
       if (nextBatch.length === 0) break;
-      allEvents = allEvents.concat(nextBatch);
+      for (const ev of nextBatch) {
+        if (ev?.event_id) {
+          if (seenIds.has(ev.event_id)) continue;
+          seenIds.add(ev.event_id);
+        }
+        allEvents.push(ev);
+        if (allEvents.length >= maxEvents) break;
+      }
       currentOffset += pageSize;
+    }
+
+    if (allEvents.length > maxEvents) {
+      allEvents = allEvents.slice(0, maxEvents);
     }
 
     return {
@@ -111,6 +131,8 @@ export const api = {
       total,
       limit: allEvents.length,
       offset: 0,
+      maxEvents,
+      truncated: total > allEvents.length,
     };
   },
   getAuditEvent: (eventId) => request(`/audit/events/${encodeURIComponent(eventId)}`),

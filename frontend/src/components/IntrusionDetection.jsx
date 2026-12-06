@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../api/client';
 import { Icon } from './Icon';
+import { deriveEngineReadiness } from '../utils/engineReadiness';
 
 const DEFAULT_INITIAL_RECORD = {
   flow_id: 'Record #000001',
@@ -88,12 +89,15 @@ const DEFAULT_DATASET_INFO = {
 };
 
 export function IntrusionDetection({
+  health,
   isModelLoaded,
   isPredicting,
   onPredict,
+  onInputInvalidate,
   predictionResult,
   predictionError,
   modelStatus,
+  stage2Status,
 }) {
   // Active record selection label for authentic UNSW-NB15 records
   const [selectedPreset, setSelectedPreset] = useState('Record #000001');
@@ -195,6 +199,9 @@ export function IntrusionDetection({
       features: rec.features,
       ground_truth: rec.ground_truth,
     });
+    if (onInputInvalidate) {
+      onInputInvalidate();
+    }
   };
 
   // Quick Random Flow Selector from authentic dataset
@@ -276,6 +283,8 @@ export function IntrusionDetection({
   // Determine current dropdown value
   const currentDropdownValue = String(activeFlowData?.dataset_id || activeFlowData?.index || activeFlowData?.id || '');
 
+  const readiness = deriveEngineReadiness(health || { application_status: 'running' }, modelStatus, stage2Status);
+
   return (
     <div className="intrusion-detection-page" data-testid="prediction-card">
       {/* Section Header */}
@@ -286,7 +295,7 @@ export function IntrusionDetection({
             UNSW-NB15 testing dataset (N = 175,341) with verification-gated hierarchical classification.
           </p>
         </div>
-        <div className="header-status-indicator">
+        <div className="header-status-indicator" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <span
             className={`badge ${isModelLoaded ? 'badge-verified' : 'badge-danger'}`}
             data-testid="detection-engine-state"
@@ -294,6 +303,12 @@ export function IntrusionDetection({
           >
             <Icon name={isModelLoaded ? 'shieldCheck' : 'lock'} size={13} />
             <span>{isModelLoaded ? 'ENGINE READY' : 'ENGINE LOCKED'}</span>
+          </span>
+          <span
+            className={`badge ${readiness.tone === 'success' ? 'badge-verified' : readiness.tone === 'danger' ? 'badge-danger' : 'badge-unverified'}`}
+            data-testid="detection-readiness-posture"
+          >
+            {readiness.label}
           </span>
         </div>
       </div>
@@ -384,8 +399,11 @@ export function IntrusionDetection({
                   type="button"
                   className={`btn-toggle ${!isCustomMode ? 'active' : ''}`}
                   onClick={() => {
-                    setIsCustomMode(false);
-                    setJsonError(null);
+                    if (isCustomMode) {
+                      setIsCustomMode(false);
+                      setJsonError(null);
+                      if (onInputInvalidate) onInputInvalidate();
+                    }
                   }}
                   data-testid="mode-preset-btn"
                 >
@@ -395,9 +413,12 @@ export function IntrusionDetection({
                   type="button"
                   className={`btn-toggle ${isCustomMode ? 'active' : ''}`}
                   onClick={() => {
-                    setIsCustomMode(true);
-                    if (!customJson) {
-                      setCustomJson(JSON.stringify(activeFeatures, null, 2));
+                    if (!isCustomMode) {
+                      setIsCustomMode(true);
+                      if (!customJson) {
+                        setCustomJson(JSON.stringify(activeFeatures, null, 2));
+                      }
+                      if (onInputInvalidate) onInputInvalidate();
                     }
                   }}
                   data-testid="mode-custom-btn"
@@ -771,7 +792,10 @@ export function IntrusionDetection({
                   className="form-control font-mono font-xs"
                   rows={10}
                   value={customJson}
-                  onChange={(e) => setCustomJson(e.target.value)}
+                  onChange={(e) => {
+                    setCustomJson(e.target.value);
+                    if (onInputInvalidate) onInputInvalidate();
+                  }}
                   placeholder="Paste JSON dictionary of 42 UNSW-NB15 flow features..."
                   data-testid="custom-json-textarea"
                 />
@@ -841,11 +865,13 @@ export function IntrusionDetection({
           </div>
 
           {!predictionResult ? (
-            <div className="empty-state-box" style={{ padding: '2.5rem 1.5rem' }}>
+            <div className="empty-state-box" style={{ padding: '2.5rem 1.5rem' }} data-testid="awaiting-analysis-state">
               <Icon name="activity" size={24} style={{ color: 'var(--text-muted)', marginBottom: '0.5rem' }} />
-              <div style={{ fontWeight: 500 }}>Awaiting Network Flow Input</div>
+              <div style={{ fontWeight: 500 }}>
+                {isCustomMode ? 'Custom Flow JSON Not Yet Analyzed' : `${selectedPreset} Not Yet Analyzed`}
+              </div>
               <p className="text-secondary font-xs" style={{ marginTop: '0.25rem' }}>
-                Select a record and run analysis to view Stage 1/Stage 2 verdicts and advisory guidance.
+                Click ANALYZE NETWORK FLOW to run Stage 1/Stage 2 inference and view advisory guidance for the selected input.
               </p>
             </div>
           ) : (

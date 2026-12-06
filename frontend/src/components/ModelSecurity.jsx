@@ -16,11 +16,16 @@ export function ModelSecurity({
   const [copiedField, setCopiedField] = useState(null);
 
   const isStage1 = selectedTarget === 'stage1';
-  const activeStatus = isStage1 ? modelStatus : (stage2Status || modelStatus);
+  const activeStatus = isStage1 ? modelStatus : stage2Status;
   const targetModelId = isStage1 ? 'iot-ids-rf' : 'iot-ids-attack-classifier';
-  const matchingVerifyResult =
+  const backendVStatus = activeStatus?.verification_status || 'UNVERIFIED';
+  const rawMatchingVerify =
     verifyResult && (verifyResult.model_id === targetModelId || verifyResult.model_id === selectedTarget)
       ? verifyResult
+      : null;
+  const matchingVerifyResult =
+    rawMatchingVerify && (backendVStatus === 'VERIFIED' || rawMatchingVerify.status === backendVStatus)
+      ? rawMatchingVerify
       : null;
 
   const modelId = isStage1 ? (modelStatus?.model_id || 'iot-ids-rf') : (stage2Status?.model_id || 'iot-ids-attack-classifier');

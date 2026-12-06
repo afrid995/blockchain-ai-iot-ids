@@ -189,6 +189,151 @@ class AuditService:
         events = [self._row_to_dict(r) for r in rows]
         return events, total
 
+    _ATTACK_CATEGORIES = frozenset({
+        "fuzzers",
+        "analysis",
+        "backdoors",
+        "backdoor",
+        "dos",
+        "exploits",
+        "generic",
+        "reconnaissance",
+        "shellcode",
+        "worms",
+    })
+
+    @classmethod
+    def _classify_prediction_row(cls, prediction: Optional[str], details_json: Optional[str]) -> str:
+        """Classify a PREDICTION audit row into 'attack', 'benign', or 'other'.
+
+        Handles both current hierarchical schemas and historical details formats.
+        Never treats unknown/missing values as benign or attack.
+        """
+        details: Dict[str, Any] = {}
+        if details_json:
+            try:
+                parsed = json.loads(details_json)
+                if isinstance(parsed, dict):
+                    details = parsed
+            except Exception:
+                details = {}
+
+        # 1. Stage 1 explicit prediction string
+        s1_pred = str(details.get("stage1_prediction") or "").strip().lower()
+        if s1_pred == "attack":
+            return "attack"
+        if s1_pred in ("benign", "normal"):
+            return "benign"
+
+        # 2. Numeric codes
+        for key in ("stage1_code", "prediction_code"):
+            val = details.get(key)
+            if val in (1, "1"):
+                return "attack"
+            if val in (0, "0"):
+                return "benign"
+
+        # 3. details.prediction
+        d_pred = str(details.get("prediction") or "").strip().lower()
+        if d_pred == "attack" or d_pred in cls._ATTACK_CATEGORIES:
+            return "attack"
+        if d_pred in ("benign", "normal"):
+            return "benign"
+
+        # 4. Stage 2 invocation flag
+        if details.get("stage2_invoked") is True:
+            return "attack"
+
+        # 5. Top-level prediction column
+        top_pred = str(prediction or "").strip().lower()
+        if top_pred in ("attack", "1") or top_pred in cls._ATTACK_CATEGORIES:
+            return "attack"
+        if top_pred in ("benign", "normal", "0"):
+            return "benign"
+
+        # 6. details.final_prediction
+        f_pred = str(details.get("final_prediction") or "").strip().lower()
+        if f_pred == "attack" or f_pred in cls._ATTACK_CATEGORIES:
+            return "attack"
+        if f_pred in ("benign", "normal"):
+            return "benign"
+
+        return "other"
+
+    def get_summary(self) -> Dict[str, Any]:
+        """Compute full-history operational summary statistics in a single read-only snapshot.
+
+        Counts only actual PREDICTION events for prediction totals (excluding ADVISORY_RECOMMENDATION)
+        and only MODEL_VERIFICATION / MODEL_VERIFICATION_FAILURE for verification attempts.
+        """
+        benign_predictions = 0
+        attack_predictions = 0
+        other_predictions = 0
+        total_verifications = 0
+        successful_verifications = 0
+        failed_verifications = 0
+
+        with self._get_connection() as conn:
+            total_events = int(
+                conn.execute("SELECT COUNT(*) FROM security_events;").fetchone()[0]
+            )
+
+            # Stream PREDICTION rows in bounded batches inside one consistent read snapshot
+            # so large audit databases do not materialize all raw rows in memory at once.
+            pred_cursor = conn.execute(
+                "SELECT prediction, details_json FROM security_events WHERE event_type = 'PREDICTION';"
+            )
+            while True:
+                batch = pred_cursor.fetchmany(500)
+                if not batch:
+                    break
+                for row in batch:
+                    verdict = self._classify_prediction_row(row["prediction"], row["details_json"])
+                    if verdict == "attack":
+                        attack_predictions += 1
+                    elif verdict == "benign":
+                        benign_predictions += 1
+                    else:
+                        other_predictions += 1
+
+            verif_cursor = conn.execute(
+                """
+                SELECT event_type, verification_status, status
+                FROM security_events
+                WHERE event_type IN ('MODEL_VERIFICATION', 'MODEL_VERIFICATION_FAILURE');
+                """
+            )
+            while True:
+                batch = verif_cursor.fetchmany(500)
+                if not batch:
+                    break
+                for row in batch:
+                    total_verifications += 1
+                    ev_type = str(row["event_type"] or "").upper()
+                    v_status = str(row["verification_status"] or "").upper()
+                    ev_status = str(row["status"] or "").upper()
+                    is_success = (
+                        (ev_type == "MODEL_VERIFICATION" and v_status == "VERIFIED")
+                        or (ev_status == "SUCCESS" and v_status == "VERIFIED")
+                        or (v_status == "VERIFIED" and ev_status != "FAILURE")
+                    )
+                    if is_success:
+                        successful_verifications += 1
+                    else:
+                        failed_verifications += 1
+
+        return {
+            "total_events": total_events,
+            "total_predictions": benign_predictions + attack_predictions + other_predictions,
+            "benign_predictions": benign_predictions,
+            "attack_predictions": attack_predictions,
+            "other_predictions": other_predictions,
+            "total_verifications": total_verifications,
+            "successful_verifications": successful_verifications,
+            "failed_verifications": failed_verifications,
+            "summary_scope": "complete_audit_history",
+        }
+
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
         details = {}

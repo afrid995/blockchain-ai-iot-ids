@@ -1,5 +1,6 @@
 import React from 'react';
 import { aggregatePredictions, aggregateVerifications } from '../utils/analytics';
+import { deriveEngineReadiness } from '../utils/engineReadiness';
 import { AnalyticsSection } from './AnalyticsSection';
 import { Icon } from './Icon';
 
@@ -23,10 +24,17 @@ function formatEventDetails(evt) {
 export function Dashboard({
   health,
   modelStatus,
+  stage2Status,
+  auditSummary,
+  isLoadingSummary = false,
+  summaryError = null,
+  onRefreshSummary,
   auditEvents = [],
   auditTotal = 0,
   analyticsEvents = [],
   analyticsTotal = 0,
+  analyticsTruncated = false,
+  analyticsMaxEvents = 2000,
   isLoadingAnalytics = false,
   analyticsError = null,
   onRefreshAnalytics,
@@ -36,17 +44,37 @@ export function Dashboard({
   const isBlockchainConnected = health?.blockchain_status === 'connected';
   const isModelLoaded = Boolean(modelStatus?.is_loaded ?? (health?.model_status === 'loaded'));
   const verificationStatus = modelStatus?.verification_status || 'UNVERIFIED';
+  const readiness = deriveEngineReadiness(health, modelStatus, stage2Status);
 
-  // Compute operational aggregates deterministically from actual audit events
-  const predSummary = aggregatePredictions(auditEvents);
-  const totalPredictions = predSummary.total;
-  const benignCount = predSummary.benignCount;
-  const attackCount = predSummary.attackCount;
+  // Use authoritative full-history backend summary when loaded; show '—' on error;
+  // fall back to local helper only when summary endpoint is unmocked/absent in legacy unit tests.
+  const hasLoadedSummary = auditSummary !== null && auditSummary !== undefined;
+  const summaryUnavailable = !hasLoadedSummary && Boolean(summaryError);
+  const fallbackPred = !hasLoadedSummary && !summaryUnavailable ? aggregatePredictions(auditEvents) : null;
+  const fallbackVerif = !hasLoadedSummary && !summaryUnavailable ? aggregateVerifications(auditEvents) : null;
 
-  const verifSummary = aggregateVerifications(auditEvents);
-  const totalVerifications = verifSummary.total;
-  const verificationSuccessCount = verifSummary.successCount;
-  const verificationFailureCount = verifSummary.failureCount;
+  const totalPredictions = summaryUnavailable
+    ? '—'
+    : (auditSummary?.total_predictions ?? fallbackPred?.total ?? 0);
+  const benignCount = summaryUnavailable
+    ? '—'
+    : (auditSummary?.benign_predictions ?? fallbackPred?.benignCount ?? 0);
+  const attackCount = summaryUnavailable
+    ? '—'
+    : (auditSummary?.attack_predictions ?? fallbackPred?.attackCount ?? 0);
+
+  const totalVerifications = summaryUnavailable
+    ? '—'
+    : (auditSummary?.total_verifications ?? fallbackVerif?.total ?? 0);
+  const verificationSuccessCount = summaryUnavailable
+    ? '—'
+    : (auditSummary?.successful_verifications ?? fallbackVerif?.successCount ?? 0);
+  const verificationFailureCount = summaryUnavailable
+    ? '—'
+    : (auditSummary?.failed_verifications ?? fallbackVerif?.failureCount ?? 0);
+  const totalStoredEvents = summaryUnavailable
+    ? '—'
+    : (auditSummary?.total_events ?? auditTotal ?? 0);
 
   const formatTime = (ts) => {
     if (!ts) return '—';
@@ -115,7 +143,7 @@ export function Dashboard({
             {verificationStatus}
           </div>
           <div className="card-footer-meta">
-            Memory: <strong>{isModelLoaded ? 'LOADED (Active)' : 'UNLOADED (Locked)'}</strong>
+            Posture: <strong>{readiness.label}</strong>
           </div>
         </div>
 
@@ -138,10 +166,41 @@ export function Dashboard({
         <div className="panel-header">
           <div>
             <h3 className="panel-title">Detection &amp; Verification Summary</h3>
-            <p className="panel-subtitle">Derived from loaded operational audit records (UNSW-NB15 dataset evaluations).</p>
+            <p className="panel-subtitle">
+              Complete SQLite operational audit history (UNSW-NB15 detector evaluations).
+            </p>
           </div>
-          <span className="badge badge-secondary">Session Scope</span>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <span
+              className={`badge ${summaryError ? 'badge-warning' : 'badge-secondary'}`}
+              data-testid="dashboard-summary-scope-badge"
+            >
+              {summaryError && auditSummary
+                ? 'Cached History (Refresh Failed)'
+                : summaryError
+                ? 'Summary Unavailable'
+                : 'Operational Audit History'}
+            </span>
+            {onRefreshSummary && (
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={onRefreshSummary}
+                disabled={isLoadingSummary}
+                data-testid="summary-refresh-btn"
+              >
+                <Icon name="refresh" size={13} />
+                <span>{isLoadingSummary ? 'Refreshing...' : 'Refresh Summary'}</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {summaryError && (
+          <div className="alert alert-danger" data-testid="summary-error-alert" style={{ marginBottom: '1rem' }}>
+            <strong>Summary Unavailable:</strong> {summaryError}
+            {auditSummary ? ' Showing previously cached totals.' : ''}
+          </div>
+        )}
 
         <div className="summary-metrics-row">
           <div className="summary-metric-box">
@@ -170,8 +229,8 @@ export function Dashboard({
 
           <div className="summary-metric-box">
             <span className="summary-label">Total Audit Events</span>
-            <span className="summary-number font-mono">{auditTotal}</span>
-            <span className="summary-subtext">Local SQLite store</span>
+            <span className="summary-number font-mono" data-testid="summary-total-events">{totalStoredEvents}</span>
+            <span className="summary-subtext">Complete SQLite store</span>
           </div>
         </div>
       </div>
@@ -181,6 +240,8 @@ export function Dashboard({
         <AnalyticsSection
           events={analyticsEvents.length > 0 ? analyticsEvents : auditEvents}
           totalEventsCount={analyticsTotal || auditTotal}
+          isTruncated={analyticsTruncated}
+          maxEvents={analyticsMaxEvents}
           isLoading={isLoadingAnalytics}
           error={analyticsError}
           onRefresh={onRefreshAnalytics}

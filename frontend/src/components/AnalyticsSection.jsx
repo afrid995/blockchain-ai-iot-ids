@@ -11,12 +11,15 @@ import { Icon } from './Icon';
 export function AnalyticsSection({
   events = [],
   totalEventsCount = 0,
+  isTruncated = false,
+  maxEvents = 2000,
   isLoading = false,
   error = null,
   onRefresh,
 }) {
   const summary = getAnalyticsSummary(events);
   const { predictions, verifications, latency, eventTypes } = summary;
+  const effectiveTruncated = Boolean(isTruncated || (totalEventsCount > events.length && events.length >= maxEvents));
 
   return (
     <section className="card full-width" data-testid="analytics-section">
@@ -24,18 +27,28 @@ export function AnalyticsSection({
         <div>
           <h2 className="card-title">
             <Icon name="barChart" size={16} />
-            <span>Session Analytics &amp; Audit Distribution</span>
+            <span>Operational Analytics &amp; Audit Distribution</span>
           </h2>
-          <p className="card-subtitle">
-            Derived from loaded audit records ({events.length} of {totalEventsCount} events)
+          <p className="card-subtitle" data-testid="analytics-window-subtitle">
+            {effectiveTruncated
+              ? `Analyzing latest ${events.length.toLocaleString()} of ${totalEventsCount.toLocaleString()} audit events (newest-first window limit: ${maxEvents.toLocaleString()}).`
+              : `Derived from loaded audit records (${events.length} of ${totalEventsCount} events)`}
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           <span
-            className={`badge ${events.length >= totalEventsCount && totalEventsCount > 0 ? 'badge-verified' : 'badge-unverified'}`}
+            className={`badge ${
+              effectiveTruncated
+                ? 'badge-warning'
+                : events.length >= totalEventsCount && totalEventsCount > 0
+                ? 'badge-verified'
+                : 'badge-unverified'
+            }`}
             data-testid="analytics-provenance-badge"
           >
-            {events.length} of {totalEventsCount} Events Loaded
+            {effectiveTruncated
+              ? `Latest ${events.length} of ${totalEventsCount} (Bounded)`
+              : `${events.length} of ${totalEventsCount} Events Loaded`}
           </span>
           {onRefresh && (
             <button
