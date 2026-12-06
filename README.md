@@ -80,16 +80,16 @@ Consistent with decentralized systems literature (e.g., *BASIS Schema, Kaushik e
 - **Blockchain Model Registry (Phase 3):** Solidity 0.8.20 smart contract (`ModelRegistry.sol`) with unique `model_id + version` keys, duplicate registration rejection, and access control.
 - **Blockchain-Backed Model Integrity Verification (Phase 3):** Web3 engine validating local artifact hashes against on-chain records.
 - **FastAPI Backend Integration Layer (Phase 4):** RESTful service orchestrating model verification, fail-closed model loading, off-chain intrusion detection inference, and security event auditing.
-- **Fail-Closed Model Verification Gate (Phase 4 & 7D):** Prohibits memory deserialization (`joblib.load()`) and rejects inference requests (HTTP 503) if verification fails (`HASH_MISMATCH`, `NOT_REGISTERED`, `BLOCKCHAIN_UNAVAILABLE`, `FILE_NOT_FOUND`).
+- **Fail-Closed Model Verification Gate (Phases 4, 7D & 7D.13):** Uses exact-byte snapshot validation (`io.BytesIO`, bounded read up to 256 MiB, `hmac.compare_digest` against bound `AuthorizationEvidence`) before `joblib.load()`, coordinated by a shared `threading.RLock` (`lifecycle_lock`) and `_lifecycle_epoch`. Rejects inference requests (`HTTP 503`) if verification fails (`HASH_MISMATCH`, `NOT_REGISTERED`, `BLOCKCHAIN_UNAVAILABLE`, `FILE_NOT_FOUND`).
 - **Two-Stage Hierarchical ML Architecture (Phases 6–7B):**
   - Stage 1: Binary classifier (`iot-ids-rf:v1.0.0`) detecting normal vs. attack traffic.
-  - Stage 2: Multi-class classifier (`iot-ids-attack-classifier:v1.0.0`) categorizing attacks into UNSW-NB15 attack types (Exploits, DoS, Generic, Fuzzers, Reconnaissance, etc.). Stage 2 is executed conditionally only if Stage 1 identifies malicious traffic.
-- **Security Event Audit Logging (Phases 4 & 7B):** Local append-oriented SQLite audit store recording lifecycle and prediction events without persisting raw 42-feature network payloads.
-- **Ephemeral Model Replacement Security Simulator (Phase 7B.5):** Controlled security testing suite creating ephemeral in-memory candidate mutations to demonstrate deterministic `HASH_MISMATCH` detection and fail-closed load gating without modifying canonical artifacts.
-- **Explicit Verification & Load Lifecycle (Phase 7D.5–7D.7):** Decoupled two-step lifecycle requiring explicit pre-load verification (`✓ VERIFY AUTHORIZED MODEL`) followed by explicit loading (`📥 LOAD MODEL`), resetting to `UNVERIFIED / UNLOADED` on browser application reloads.
+  - Stage 2: Multi-class classifier (`iot-ids-attack-classifier:v1.0.0`) categorizing attacks into UNSW-NB15 attack types (Exploits, DoS, Generic, Fuzzers, Reconnaissance, etc.). Stage 2 is executed conditionally only if Stage 1 identifies malicious traffic. Explicit Stage 2 load/integrity failures are surfaced via `stage2_error` / `PARTIAL_LOAD` and block automatic binary-only fallback.
+- **Security Event Audit Logging (Phases 4, 7B & 7D.14):** Local append-oriented SQLite audit store (`backend/data/audit.db`) recording lifecycle and prediction events without persisting raw 42-feature network payloads. `GET /audit/summary` provides full-history Dashboard counts (`Operational Audit History`); operational audit records are **not** blockchain-anchored (planned for Phase 7F).
+- **Security Testing Console (Phases 7B.5 & 7D.15):** Controlled security testing workspace exposing Stage 1 Model Replacement, Stage 2 Model Replacement, Missing Model Artifact (`FILE_NOT_FOUND`), Unregistered Version Rejection (`NOT_REGISTERED`), and Canonical Restoration (`UNVERIFIED / UNLOADED`) using isolated temporary artifacts without modifying canonical `.joblib` files.
+- **Explicit Verification & Load Lifecycle (Phases 7D.5–7D.14):** Decoupled two-step lifecycle requiring explicit pre-load verification followed by explicit loading, resetting to `UNVERIFIED / UNLOADED` on browser reloads. Frontend uses unified `deriveEngineReadiness()`, input/request/epoch invalidation guards (`App.jsx`), and single-operator shared backend state.
 - **Authentic Network Traffic Dataset Workbench (Phase 7D.8):** Direct browser access to the authentic UNSW-NB15 testing partition (`UNSW_NB15_testing-set.csv`, 175,341 records: 56,000 Benign, 119,341 Attack). Features paginated flow table, protocol/service/state pre-inference filtering, random authentic flow sampling, full 42-feature vector inspection, quarantined ground truth (revealed strictly post-inference), and transparent evaluation scope distinction.
-- **React Frontend Operations Console (Phases 5–7D):** Modern cyber-defense operations console featuring an Intrusion Detection Workbench with UNSW-NB15 network traffic flow selector, Model Integrity Verification, Security Advisory, and Audit Logs.
-- **Automated Test Suite:** Comprehensive test suite with **218 automated tests passing** (129 backend pytest tests + 89 frontend vitest component and workflow tests).
+- **React Frontend Operations Console (Phases 5–7D.15):** Seven-workspace cyber-defense operations console (`Security Solution`, `Dashboard`, `Intrusion Detection`, `Model Security`, `Security Testing`, `Audit Log`, `Research Results`).
+- **Automated Test Suite:** Comprehensive test suite with **280 automated tests passing** (**161** backend `pytest` tests + **119** frontend `vitest` component and workflow tests) and verified Vite production build.
 
 ---
 
@@ -119,7 +119,10 @@ Measured empirically using `experiments/backend_latency_experiment.py` and `expe
 | **End-to-End API `/predict`** | $N=100$ | `49.30 ms` | `48.24 ms` | `7.16 ms` | HTTP parsing, gate check, ML inference, and SQLite audit |
 
 > [!NOTE]
-> In this architecture, model verification is performed at application startup/deployment or via an explicit `/model/verify` boundary rather than for every network-flow inference request. Therefore, the blockchain lookup is decoupled from steady-state per-flow inference. This is an architectural separation and not an experimental claim of zero end-to-end latency overhead.
+> **Two Distinct Benchmark Runs:**
+> - **Phase 4 / 7B Integration Benchmarks (table above):** Measured via `experiments/backend_latency_experiment.py` and `experiments/final_end_to_end_integration.py` (`27.23 ms` verification, `39.16 ms` Stage 1, `52.40 ms` hierarchical inference).
+> - **Phase 7B.3 Hierarchical Evaluation (`ResearchResults.jsx`):** Measured via `experiments/hierarchical_ids_evaluation.py` (`5.65 ms` SHA-256, `20.31 ms` verification gate, `32.06 ms` hierarchical inference, `21.04 ms` Stage 1, `23.09 ms` Stage 2).
+> - Model verification is performed at startup/deployment or via `/model/verify` rather than per network flow; steady-state inference executes off-chain with `0` per-flow blockchain queries.
 
 ---
 
@@ -127,26 +130,37 @@ Measured empirically using `experiments/backend_latency_experiment.py` and `expe
 
 ```text
 major_project/
-├── frontend/                                # Phase 5-7D React Dashboard UI
+├── frontend/                                # Phase 5-7D.15 React Operations Console
 │   ├── src/
 │   │   ├── api/
 │   │   │   └── client.js                    # REST client communicating with FastAPI
 │   │   ├── components/
 │   │   │   ├── AlertBanner.jsx              # Status & error alerts
+│   │   │   ├── AnalyticsSection.jsx         # Bounded 2,000-event operational analytics
 │   │   │   ├── AuditLog.jsx                 # Operational event viewer & modal inspector
-│   │   │   ├── Header.jsx                   # System health indicators & brand header
+│   │   │   ├── Dashboard.jsx                # Full-history summary & recent events
+│   │   │   ├── Header.jsx                   # System health & unified engine readiness header
+│   │   │   ├── Icon.jsx                     # SVG line icon primitives
 │   │   │   ├── IntrusionDetection.jsx       # Network Traffic Workbench (UNSW-NB15 flows)
-│   │   │   ├── ModelSecurity.jsx            # Security Testing & Model Replacement simulator
+│   │   │   ├── ModelSecurity.jsx            # Blockchain provenance & 64-hex hash inspector
+│   │   │   ├── Navigation.jsx               # 7-workspace tab navigation
+│   │   │   ├── ResearchResults.jsx          # Offline UNSW-NB15 benchmark metrics
 │   │   │   ├── SecuritySolutionOverview.jsx # Decoupled Verify & Load lifecycle workspace
-│   │   │   └── StatusBadge.jsx              # Semantic status indicators
-│   │   ├── test/
+│   │   │   └── SecurityTesting.jsx          # 5-scenario fail-closed security testing console
+│   │   ├── utils/
+│   │   │   ├── analytics.js                 # Deterministic event & latency aggregation
+│   │   │   └── engineReadiness.js           # Unified Stage 1 / Stage 2 readiness derivation
+│   │   ├── test/                            # Vitest suite (119 tests across 8 files)
 │   │   │   ├── setup.js
-│   │   │   ├── App.test.jsx                 # Component tests (10 tests)
-│   │   │   ├── analytics.test.js            # Frontend metrics tests (16 tests)
-│   │   │   ├── architecture_workflow.test.jsx # Operations console tests (20 tests)
-│   │   │   ├── dataset_workbench.test.jsx   # Authentic dataset workbench tests (6 tests)
-│   │   │   └── solution_workflow.test.jsx   # Solution lifecycle tests (37 tests)
-│   │   ├── App.jsx                          # Dashboard container
+│   │   │   ├── App.test.jsx
+│   │   │   ├── analytics.test.js
+│   │   │   ├── architecture_workflow.test.jsx
+│   │   │   ├── dataset_workbench.test.jsx
+│   │   │   ├── phase7d14_state_dashboard.test.jsx
+│   │   │   ├── phase7d15_security_testing.test.jsx
+│   │   │   ├── solution_workflow.test.jsx
+│   │   │   └── stabilization_regression.test.jsx
+│   │   ├── App.jsx                          # Root state, request/epoch guards & workspace router
 │   │   ├── index.css                        # Cyber-defense UI stylesheet
 │   │   └── main.jsx                         # Application entry point
 │   ├── package.json
@@ -473,12 +487,12 @@ pytest -q
 ```
 *Expected Result:* 129 tests passing across ML pipeline, smart contracts, provenance, fail-closed security gates, hierarchical routing, model simulator, and authentic dataset pagination endpoints.
 
-### Run Frontend Vitest Component & Workflow Tests (89 Tests)
+### Run Frontend Vitest Component & Workflow Tests (119 Tests)
 
 ```bash
-npm --prefix frontend run test
+npm --prefix frontend test -- --run
 ```
-*Expected Result:* 89 tests passing across 5 test suites (`App.test.jsx`, `analytics.test.js`, `architecture_workflow.test.jsx`, `solution_workflow.test.jsx`, `dataset_workbench.test.jsx`).
+*Expected Result:* 119 tests passing across 8 test suites (`App.test.jsx`, `analytics.test.js`, `architecture_workflow.test.jsx`, `dataset_workbench.test.jsx`, `phase7d14_state_dashboard.test.jsx`, `phase7d15_security_testing.test.jsx`, `solution_workflow.test.jsx`, `stabilization_regression.test.jsx`).
 
 ### Frontend Production Build Verification
 
@@ -538,3 +552,4 @@ python -m scripts.reproduce_research
 2. **Decoupled Per-Flow Latency:** Model verification occurs at deployment or system startup. Per-flow inference runs strictly off-chain with zero per-prediction blockchain read or write transactions.
 3. **Integrity vs. Accuracy:** A cryptographically verified model artifact proves solely that the binary has not been altered since on-chain registration. It does not certify absence of adversarial vulnerabilities, bias, or training set manipulation.
 4. **Advisory Security Guidance:** All mitigation recommendations produced by the security advisory engine are advisory suggestions for human network operators; the system intentionally avoids autonomous network reconfiguration or remediation.
+5. **Single-Operator Shared State & Local Audit Boundary:** Backend model authorization state is shared across browser tabs (single-operator local console), and operational audit logs are stored locally in SQLite (`backend/data/audit.db`) without blockchain anchoring (planned for Phase 7F).

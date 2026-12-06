@@ -47,8 +47,8 @@
 
 - [main.py](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/backend/main.py)
 - [SecurityTesting.jsx](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/frontend/src/components/SecurityTesting.jsx)
-- [test_phase7d15_security_testing.py](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/tests/test_phase7d15_security_testing.py) — 3 backend tests (`G01`–`G15`).
-- [phase7d15_security_testing.test.jsx](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/frontend/src/test/phase7d15_security_testing.test.jsx) — 3 frontend test suites (`U01`–`U15`).
+- [test_phase7d15_security_testing.py](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/tests/test_phase7d15_security_testing.py) — 5 backend tests (`G01`–`G17`).
+- [phase7d15_security_testing.test.jsx](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/frontend/src/test/phase7d15_security_testing.test.jsx) — 4 frontend test suites (`U01`–`U16`).
 - [project_review_findings.md](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/reports/project_review_findings.md) — Finding `G` updated to `IMPLEMENTED AND VALIDATED (Phase 7D.15)`.
 
 ---
@@ -56,5 +56,5 @@
 ## 6. Known Limitations & Final Git Status
 
 - `missing_artifact` targets Stage 1 (`iot-ids-rf`) only and is explicitly labeled as such.
-- Findings `C` (Phase 7F) and `H`–`K` remain out of scope.
-- Branch `phase7d15-security-testing-enhancement` holds uncommitted Phase 7D.15 changes pending user commit/merge approval.
+- Findings `C` (Phase 7F) and `H`–`K` remain out of scope of Phase 7D.15.
+- Accepted and merged into `master` at commit `c4fed0f36689b895d3f5f8f8bc9b72ab924420cd` (`feat: expand model security testing scenarios`).

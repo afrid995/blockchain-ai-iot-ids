@@ -84,7 +84,7 @@ Any `unload_model()`, `reset_session()`, `apply_security_fault_state()`, failed 
 - [prediction_service.py](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/backend/services/prediction_service.py) — Atomic `get_inference_snapshot()` capture before inference.
 - [hierarchical_service.py](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/backend/services/hierarchical_service.py) — Shared `lifecycle_lock` and atomic composite Stage 1 + Stage 2 snapshot capture.
 - [main.py](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/backend/main.py) — Shared `lifecycle_lock`, `ModelLoadError` HTTP mapping, explicit Stage 2 error handling in `lifespan`, `/model/load`, `/security/test-scenario`, and `/demo/model-replacement/reset`.
-- [test_phase7d13_security_hardening.py](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/tests/test_phase7d13_security_hardening.py) — 21 new regression tests (`A01`–`A11`, `B01`–`B08`, `D01`–`D06`).
+- [test_phase7d13_security_hardening.py](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/tests/test_phase7d13_security_hardening.py) — 23 new regression tests (`A01`–`A13`, `B01`–`B08`, `D01`–`D06`).
 
 ---
 
@@ -178,4 +178,4 @@ Verified unchanged on disk:
 
 ## 20. Final Git Status
 
-Branch: `phase7d13-security-hardening` (uncommitted working changes for Findings A, B, D, tests, and reports, awaiting user commit/merge authorization).
+Accepted and merged into `master` at commit `790ab8b20ace44d0aeb1276ee5034e568ed716c5` (`fix: harden model authorization and lifecycle reliability`).

@@ -32,7 +32,7 @@ Phase 7D.14 resolves two functional correctness issues without redesigning the U
   - Added `authEpochRef`, `inputRevisionRef`, `predictRequestIdRef`, and `summaryRequestIdRef`, plus synced refs (`modelStatusRef`, `stage2StatusRef`, `isModelLoadedRef`).
   - Added `handleInvalidatePredictionInput()` (bumps `inputRevisionRef` and `predictRequestIdRef`, clears `predictionResult`, `predictionError`, and `isPredicting`).
   - In `handlePredict()`, `isObsolete()` checks `reqId !== predictRequestIdRef.current || startAuthEpoch !== authEpochRef.current || startInputRev !== inputRevisionRef.current` before initiating binary-only fallback, setting `predictionResult`, or setting `predictionError`.
-  - `loadAll()` bumps `authEpochRef` and clears active predictions and stale `lastVerifyResult` whenever `!s1Loaded || statusData?.verification_status !== 'VERIFIED'` (or Stage 2 is not `VERIFIED`), and sets `health(null)` if `getHealth()` fails.
+  - `loadAll()` bumps `authEpochRef` and clears active predictions and stale `lastVerifyResult` whenever `!s1Loaded || statusData?.verification_status !== 'VERIFIED'` *(superseded on Stage 2 by the accepted binary-only persistence correction below: ordinary Stage 2 `UNVERIFIED` / `VERIFIED`-unloaded states preserve valid Stage 1 binary-only predictions, while Stage 2 fault states invalidate them)*, and sets `health(null)` if `getHealth()` fails.
   - Tab navigation (`setActiveTab`) does not invalidate `inputRevisionRef`, preserving valid predictions across workspace switches.
 - **`frontend/src/components/IntrusionDetection.jsx`:**
   - Invokes `onInputInvalidate?.()` on dataset row clicks, random record selection, mode toggles (`Dataset` <-> `Custom JSON`), and custom JSON edits.
@@ -80,8 +80,10 @@ Phase 7D.14 resolves two functional correctness issues without redesigning the U
 - [ModelSecurity.jsx](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/frontend/src/components/ModelSecurity.jsx) — Stage isolation and stale `verifyResult` guard.
 - [Dashboard.jsx](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/frontend/src/components/Dashboard.jsx) — Full-history summary consumption and explicit scope/error states.
 - [AnalyticsSection.jsx](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/frontend/src/components/AnalyticsSection.jsx) — Bounded-window disclosure.
-- [test_phase7d14_audit_summary.py](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/tests/test_phase7d14_audit_summary.py) — 3 backend tests (`F01`–`F10`, `F15`–`F16`).
-- [phase7d14_state_dashboard.test.jsx](file:///c:/Users/Shaik%20Afrid/OneDrive/Desktop/major_project/frontend/src/test/phase7d14_state_dashboard.test.jsx) — 6 frontend test suites (`E01`–`E18`, `F11`–`F14`).
+- **Test & Merge Acceptance Update:**
+  - `loadAll()` preserves valid Stage 1 binary-only predictions when Stage 2 is ordinarily `UNVERIFIED` or `VERIFIED` (unloaded), and invalidates predictions only when Stage 1 is unverified/unloaded, Stage 2 enters a fault status (`HASH_MISMATCH`, `NOT_REGISTERED`, `BLOCKCHAIN_UNAVAILABLE`, `FILE_NOT_FOUND`, `SYSTEM_ERROR`), or a reset/tamper begins.
+  - Final Phase 7D.14 new tests: **4** backend tests (`tests/test_phase7d14_audit_summary.py`) + **8** frontend test suites (`frontend/src/test/phase7d14_state_dashboard.test.jsx`), totaling `271 passed` (`156` backend + `115` frontend).
+  - Accepted and merged into `master` at commit `2d921264f4462162140d258d8d3847c739ddba30` (`fix: synchronize application state and correct audit analytics`).
 
 ---
 
