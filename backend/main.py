@@ -11,6 +11,7 @@ Exposes REST APIs for:
 from __future__ import annotations
 
 import datetime
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -40,7 +41,7 @@ from backend.schemas import (
 from backend.services.audit_service import AuditService
 from backend.services.dataset_service import DatasetService
 from backend.services.hierarchical_service import HierarchicalService
-from backend.services.model_service import ModelService
+from backend.services.model_service import ModelLoadError, ModelService
 from backend.services.prediction_service import ModelNotReadyError, PredictionService
 from backend.services.verification_service import VerificationService
 from core.blockchain import BlockchainRegistryClient
@@ -74,12 +75,21 @@ def create_app(
         audit_service=audit_service,
     )
 
+    lifecycle_lock = threading.RLock()
+    registry_ctx = lambda: (
+        getattr(effective_client, "contract_address", None)
+        if effective_client is not None
+        else settings.CONTRACT_ADDRESS
+    )
+
     model_service = ModelService(
         model_path=settings.MODEL_PATH,
         model_id=settings.MODEL_ID,
         model_version=settings.MODEL_VERSION,
         algorithm=settings.ALGORITHM,
         audit_service=audit_service,
+        lifecycle_lock=lifecycle_lock,
+        registry_context_provider=registry_ctx,
     )
 
     stage2_model_service = ModelService(
@@ -88,6 +98,8 @@ def create_app(
         model_version=settings.STAGE2_MODEL_VERSION,
         algorithm=settings.STAGE2_ALGORITHM,
         audit_service=audit_service,
+        lifecycle_lock=lifecycle_lock,
+        registry_context_provider=registry_ctx,
     )
 
     prediction_service = PredictionService(
@@ -100,6 +112,7 @@ def create_app(
         stage2_model_service=stage2_model_service,
         audit_service=audit_service,
         blockchain_client=effective_client,
+        lifecycle_lock=lifecycle_lock,
     )
 
     dataset_service = DatasetService(
@@ -118,9 +131,27 @@ def create_app(
             try:
                 model_service.verify_and_load(verification_service)
                 try:
-                    stage2_model_service.verify_and_load(verification_service)
-                except Exception:
-                    pass
+                    s2_outcome = stage2_model_service.verify_and_load(verification_service)
+                    if not s2_outcome.get("verified") or not s2_outcome.get("is_loaded"):
+                        audit_service.log_event(
+                            event_type="SYSTEM_ERROR",
+                            status="WARNING",
+                            model_id=settings.STAGE2_MODEL_ID,
+                            model_version=settings.STAGE2_MODEL_VERSION,
+                            verification_status=s2_outcome.get("status", "SYSTEM_ERROR"),
+                            details={
+                                "startup_stage2_status": s2_outcome.get("status"),
+                                "startup_stage2_message": s2_outcome.get("message"),
+                            },
+                        )
+                except Exception as s2_err:
+                    audit_service.log_event(
+                        event_type="SYSTEM_ERROR",
+                        status="ERROR",
+                        model_id=settings.STAGE2_MODEL_ID,
+                        model_version=settings.STAGE2_MODEL_VERSION,
+                        details={"startup_stage2_error": str(s2_err)},
+                    )
             except Exception as e:
                 # App still starts so operator can inspect status via /health and /model/status
                 audit_service.log_event(
@@ -146,6 +177,7 @@ def create_app(
     )
 
     # State attachment for route access & testing inspection
+    app.state.lifecycle_lock = lifecycle_lock
     app.state.audit_service = audit_service
     app.state.verification_service = verification_service
     app.state.model_service = model_service
@@ -242,56 +274,141 @@ def create_app(
 
     @app.post("/model/load", tags=["Model Provenance"])
     async def load_verified_model(target: Optional[str] = Query(default=None, description="'stage1', 'stage2', or None for all verified")):
-        """Load verified model artifacts into memory for inference.
+        """Load verified model artifacts into memory for inference via exact-byte validation.
 
         Enforces verification gate:
         - If verification_status != 'VERIFIED' -> HTTP 400 Bad Request, model remains unloaded.
-        - If verification_status == 'VERIFIED' -> load artifact into memory.
+        - If verification_status == 'VERIFIED' -> validate exact byte snapshot & deserialize.
         """
-        if target == "stage1":
-            if model_service.verification_status != "VERIFIED":
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Cannot load unverified model (current status: '{model_service.verification_status}'). Run /model/verify first."
-                )
-            try:
-                model_service.load_model()
-            except RuntimeError as e:
-                raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
-        elif target == "stage2":
-            if stage2_model_service.verification_status != "VERIFIED":
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Cannot load unverified Stage 2 model (current status: '{stage2_model_service.verification_status}'). Run /model/verify?target=stage2 first."
-                )
-            try:
-                stage2_model_service.load_model()
-            except RuntimeError as e:
-                raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
-        else:
-            if model_service.verification_status != "VERIFIED":
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Cannot load unverified model (current status: '{model_service.verification_status}'). Run /model/verify first."
-                )
-            try:
-                model_service.load_model()
-                if stage2_model_service.verification_status == "VERIFIED":
+        partial_failure = False
+        stage2_error: Optional[Dict[str, Any]] = None
+
+        with lifecycle_lock:
+            if target == "stage1":
+                if model_service.verification_status != "VERIFIED":
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Cannot load unverified model (current status: '{model_service.verification_status}'). Run /model/verify first."
+                    )
+                try:
+                    model_service.load_model()
+                except ModelLoadError as e:
+                    http_code = (
+                        status.HTTP_400_BAD_REQUEST
+                        if e.status in ("HASH_MISMATCH", "NOT_REGISTERED", "BLOCKCHAIN_UNAVAILABLE", "FILE_NOT_FOUND", "UNVERIFIED")
+                        else status.HTTP_500_INTERNAL_SERVER_ERROR
+                    )
+                    raise HTTPException(status_code=http_code, detail=str(e))
+                except RuntimeError as e:
+                    raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+            elif target == "stage2":
+                if stage2_model_service.verification_status != "VERIFIED":
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Cannot load unverified Stage 2 model (current status: '{stage2_model_service.verification_status}'). Run /model/verify?target=stage2 first."
+                    )
+                try:
+                    stage2_model_service.load_model()
+                except ModelLoadError as e:
+                    http_code = (
+                        status.HTTP_400_BAD_REQUEST
+                        if e.status in ("HASH_MISMATCH", "NOT_REGISTERED", "BLOCKCHAIN_UNAVAILABLE", "FILE_NOT_FOUND", "UNVERIFIED")
+                        else status.HTTP_500_INTERNAL_SERVER_ERROR
+                    )
+                    raise HTTPException(status_code=http_code, detail=str(e))
+                except RuntimeError as e:
+                    raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+            else:
+                if model_service.verification_status != "VERIFIED":
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Cannot load unverified model (current status: '{model_service.verification_status}'). Run /model/verify first."
+                    )
+                try:
+                    model_service.load_model()
+                except ModelLoadError as e:
+                    http_code = (
+                        status.HTTP_400_BAD_REQUEST
+                        if e.status in ("HASH_MISMATCH", "NOT_REGISTERED", "BLOCKCHAIN_UNAVAILABLE", "FILE_NOT_FOUND", "UNVERIFIED")
+                        else status.HTTP_500_INTERNAL_SERVER_ERROR
+                    )
+                    raise HTTPException(status_code=http_code, detail=str(e))
+                except RuntimeError as e:
+                    raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+                s2_status = stage2_model_service.verification_status
+                if s2_status == "VERIFIED":
                     try:
                         stage2_model_service.load_model()
-                    except Exception:
-                        pass
-            except RuntimeError as e:
-                raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+                    except ModelLoadError as s2_err:
+                        partial_failure = True
+                        stage2_error = {
+                            "status": s2_err.status,
+                            "error_code": s2_err.error_code,
+                            "message": f"Stage 2 loading failed fail-closed ({s2_err.error_code}). Hierarchical classification unavailable.",
+                        }
+                    except Exception as s2_err:
+                        partial_failure = True
+                        stage2_model_service.apply_security_fault_state("SYSTEM_ERROR")
+                        audit_service.log_event(
+                            event_type="SYSTEM_ERROR",
+                            status="ERROR",
+                            model_id=stage2_model_service.model_id,
+                            model_version=stage2_model_service.model_version,
+                            verification_status="SYSTEM_ERROR",
+                            details={"error_code": "STAGE2_UNEXPECTED_LOAD_FAILURE", "error": str(s2_err)},
+                        )
+                        stage2_error = {
+                            "status": "SYSTEM_ERROR",
+                            "error_code": "STAGE2_UNEXPECTED_LOAD_FAILURE",
+                            "message": "Unexpected error while loading Stage 2 model. Hierarchical classification unavailable.",
+                        }
+                elif s2_status in ("HASH_MISMATCH", "NOT_REGISTERED", "BLOCKCHAIN_UNAVAILABLE", "FILE_NOT_FOUND", "SYSTEM_ERROR"):
+                    partial_failure = True
+                    audit_service.log_event(
+                        event_type="MODEL_LOAD_BLOCKED",
+                        status="WARNING" if s2_status != "SYSTEM_ERROR" else "ERROR",
+                        model_id=stage2_model_service.model_id,
+                        model_version=stage2_model_service.model_version,
+                        verification_status=s2_status,
+                        details={
+                            "error_code": s2_status,
+                            "message": f"Stage 2 load blocked during combined load due to '{s2_status}'.",
+                        },
+                    )
+                    stage2_error = {
+                        "status": s2_status,
+                        "error_code": s2_status,
+                        "message": f"Stage 2 model blocked fail-closed (status: {s2_status}). Hierarchical classification disabled.",
+                    }
+
+            s1_ready = model_service.is_loaded
+            s2_ready = stage2_model_service.is_loaded
+            hier_ready = bool(s1_ready and s2_ready)
+            resp_status = "PARTIAL_LOAD" if partial_failure else "LOADED"
+            resp_msg = (
+                "Stage 1 loaded, but Stage 2 failed to load. Hierarchical classification unavailable."
+                if partial_failure
+                else (
+                    "Both Stage 1 and Stage 2 verified models loaded into execution plane memory."
+                    if hier_ready
+                    else "Verified model loaded into execution plane memory. Network flow analysis unlocked."
+                )
+            )
 
         return {
-            "success": True,
-            "status": "LOADED",
-            "verification_status": "VERIFIED",
-            "is_loaded": True,
-            "stage1_ready": model_service.is_loaded,
-            "stage2_ready": stage2_model_service.is_loaded,
-            "message": "Verified model loaded into execution plane memory. Network flow analysis unlocked."
+            "success": not partial_failure if target != "stage1" else True,
+            "partial_failure": partial_failure,
+            "status": resp_status,
+            "verification_status": stage2_model_service.verification_status if target == "stage2" else model_service.verification_status,
+            "is_loaded": stage2_model_service.is_loaded if target == "stage2" else model_service.is_loaded,
+            "stage1_ready": s1_ready,
+            "stage2_ready": s2_ready,
+            "hierarchical_ready": hier_ready,
+            "stage2_error": stage2_error,
+            "message": resp_msg,
         }
 
     @app.post(
@@ -306,20 +423,21 @@ def create_app(
         back to UNVERIFIED and UNLOADED. Downstream inference is locked fail-closed.
         Does NOT modify model artifacts, hashes, or blockchain registrations.
         """
-        model_service.unload_model()
-        stage2_model_service.unload_model()
+        with lifecycle_lock:
+            model_service.unload_model()
+            stage2_model_service.unload_model()
 
-        audit_service.log_event(
-            event_type="SESSION_RESET",
-            status="SUCCESS",
-            model_id=model_service.model_id,
-            model_version=model_service.model_version,
-            verification_status="UNVERIFIED",
-            details={
-                "action_taken": "SESSION_RESET",
-                "message": "Application authorization session reset on frontend initialization.",
-            },
-        )
+            audit_service.log_event(
+                event_type="SESSION_RESET",
+                status="SUCCESS",
+                model_id=model_service.model_id,
+                model_version=model_service.model_version,
+                verification_status="UNVERIFIED",
+                details={
+                    "action_taken": "SESSION_RESET",
+                    "message": "Application authorization session reset on frontend initialization.",
+                },
+            )
 
         return ModelSessionResetResponse(
             success=True,
@@ -355,8 +473,8 @@ def create_app(
                 )
                 if temp_model.exists():
                     temp_model.unlink()
-                model_service.unload_model()
-                model_service.verification_status = v_res["status"]
+                with lifecycle_lock:
+                    model_service.apply_security_fault_state(v_res["status"])
                 return {
                     "scenario": scenario,
                     "status": v_res["status"],
@@ -385,8 +503,8 @@ def create_app(
                 )
                 if temp_model.exists():
                     temp_model.unlink()
-                stage2_model_service.unload_model()
-                stage2_model_service.verification_status = v_res["status"]
+                with lifecycle_lock:
+                    stage2_model_service.apply_security_fault_state(v_res["status"])
                 return {
                     "scenario": scenario,
                     "status": v_res["status"],
@@ -406,8 +524,8 @@ def create_app(
                     model_id=settings.MODEL_ID,
                     version="v9.9.9",
                 )
-                model_service.unload_model()
-                model_service.verification_status = v_res["status"]
+                with lifecycle_lock:
+                    model_service.apply_security_fault_state(v_res["status"])
                 return {
                     "scenario": scenario,
                     "status": v_res["status"],
@@ -428,8 +546,8 @@ def create_app(
                     model_id=settings.MODEL_ID,
                     version=settings.MODEL_VERSION,
                 )
-                model_service.unload_model()
-                model_service.verification_status = v_res["status"]
+                with lifecycle_lock:
+                    model_service.apply_security_fault_state(v_res["status"])
                 return {
                     "scenario": scenario,
                     "status": v_res["status"],
@@ -444,11 +562,36 @@ def create_app(
                 }
 
             elif scenario == "legitimate":
-                outcome1 = model_service.verify_and_load(verification_service)
-                try:
-                    stage2_model_service.verify_and_load(verification_service)
-                except Exception:
-                    pass
+                with lifecycle_lock:
+                    outcome1 = model_service.verify_and_load(verification_service)
+                    s2_error: Optional[Dict[str, Any]] = None
+                    try:
+                        outcome2 = stage2_model_service.verify_and_load(verification_service)
+                        if not outcome2.get("verified") or not outcome2.get("is_loaded"):
+                            s2_error = {
+                                "status": outcome2.get("status", "SYSTEM_ERROR"),
+                                "error_code": outcome2.get("status", "STAGE2_LOAD_FAILED"),
+                                "message": outcome2.get("message") or "Stage 2 verification/loading failed.",
+                            }
+                    except Exception as s2_exc:
+                        stage2_model_service.apply_security_fault_state("SYSTEM_ERROR")
+                        audit_service.log_event(
+                            event_type="SYSTEM_ERROR",
+                            status="ERROR",
+                            model_id=stage2_model_service.model_id,
+                            model_version=stage2_model_service.model_version,
+                            verification_status="SYSTEM_ERROR",
+                            details={"scenario": "legitimate", "error": str(s2_exc)},
+                        )
+                        s2_error = {
+                            "status": "SYSTEM_ERROR",
+                            "error_code": "STAGE2_UNEXPECTED_LOAD_FAILURE",
+                            "message": "Unexpected Stage 2 loading failure during legitimate scenario.",
+                        }
+
+                s1_ready = bool(model_service.is_loaded)
+                s2_ready = bool(stage2_model_service.is_loaded)
+                partial_failure = s1_ready and (s2_error is not None or not s2_ready)
                 return {
                     "scenario": scenario,
                     "status": outcome1["status"],
@@ -457,9 +600,18 @@ def create_app(
                     "version": settings.MODEL_VERSION,
                     "local_hash": outcome1.get("local_hash"),
                     "registered_hash": outcome1.get("registered_hash"),
-                    "action_taken": "AUTHORIZED_AND_LOADED",
-                    "downstream_state": "UNLOCKED",
-                    "message": "Canonical models verified and loaded. Inference authorized."
+                    "stage1_ready": s1_ready,
+                    "stage2_ready": s2_ready,
+                    "hierarchical_ready": bool(s1_ready and s2_ready),
+                    "partial_failure": partial_failure,
+                    "stage2_error": s2_error,
+                    "action_taken": "PARTIAL_AUTHORIZATION" if partial_failure else "AUTHORIZED_AND_LOADED",
+                    "downstream_state": "PARTIAL" if partial_failure else "UNLOCKED",
+                    "message": (
+                        "Stage 1 canonical model verified and loaded, but Stage 2 failed to load."
+                        if partial_failure
+                        else "Canonical models verified and loaded. Inference authorized."
+                    ),
                 }
 
             else:
@@ -512,9 +664,9 @@ def create_app(
                 version=version,
             )
 
-            # Enforce fail-closed state
-            model_service.unload_model()
-            model_service.verification_status = v_res["status"]
+            # Enforce fail-closed state atomically under lifecycle lock
+            with lifecycle_lock:
+                model_service.apply_security_fault_state(v_res["status"])
 
             audit_service.log_event(
                 event_type="MODEL_REPLACEMENT_DETECTED",
@@ -584,20 +736,38 @@ def create_app(
             )
 
         if reload:
-            outcome = model_service.verify_and_load(verification_service)
-            try:
-                stage2_model_service.verify_and_load(verification_service)
-            except Exception:
-                pass
-            action_taken = "AUTHORIZED_AND_LOADED"
-            downstream_state = "UNLOCKED"
+            with lifecycle_lock:
+                outcome = model_service.verify_and_load(verification_service)
+                s2_partial = False
+                try:
+                    outcome2 = stage2_model_service.verify_and_load(verification_service)
+                    if not outcome2.get("verified") or not outcome2.get("is_loaded"):
+                        s2_partial = True
+                except Exception as s2_exc:
+                    s2_partial = True
+                    stage2_model_service.apply_security_fault_state("SYSTEM_ERROR")
+                    audit_service.log_event(
+                        event_type="SYSTEM_ERROR",
+                        status="ERROR",
+                        model_id=stage2_model_service.model_id,
+                        model_version=stage2_model_service.model_version,
+                        verification_status="SYSTEM_ERROR",
+                        details={"scenario": "model_replacement_reset", "error": str(s2_exc)},
+                    )
+            action_taken = "PARTIAL_AUTHORIZATION" if s2_partial else "AUTHORIZED_AND_LOADED"
+            downstream_state = "PARTIAL" if s2_partial else "UNLOCKED"
             v_status = outcome["status"]
             verified = outcome["verified"]
-            msg = "Canonical model verified against on-chain registry and restored to memory. Inference authorized."
+            msg = (
+                "Stage 1 canonical model verified and restored, but Stage 2 failed to load."
+                if s2_partial
+                else "Canonical model verified against on-chain registry and restored to memory. Inference authorized."
+            )
         else:
             # Explicit evaluator workflow: resets state to UNVERIFIED and UNLOADED without auto-loading
-            model_service.unload_model()
-            stage2_model_service.unload_model()
+            with lifecycle_lock:
+                model_service.unload_model()
+                stage2_model_service.unload_model()
             action_taken = "CANONICAL_RESTORED"
             downstream_state = "LOCKED"
             v_status = "UNVERIFIED"
@@ -640,8 +810,8 @@ def create_app(
             model_id=model_id,
             version=version,
         )
-        model_service.unload_model()
-        model_service.verification_status = v_res["status"]
+        with lifecycle_lock:
+            model_service.apply_security_fault_state(v_res["status"])
         return {
             "scenario": "unregistered_version",
             "status": v_res["status"],

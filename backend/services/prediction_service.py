@@ -43,8 +43,9 @@ class PredictionService:
         3. Inference is strictly off-chain (no blockchain calls per flow).
         4. Privacy-preserving audit event is emitted.
         """
-        # 1. Gate check: Fail-closed if model is not loaded or not verified
-        if not self.model_service.is_loaded or self.model_service.verification_status != "VERIFIED":
+        # 1. Atomic gate check: Capture consistent authorized pipeline snapshot under lifecycle lock
+        snapshot = self.model_service.get_inference_snapshot()
+        if snapshot is None:
             status = self.model_service.verification_status
             err_msg = (
                 f"Inference rejected: Model is not verified or loaded (status: '{status}'). "
@@ -61,9 +62,7 @@ class PredictionService:
                 )
             raise ModelNotReadyError(err_msg, status=status)
 
-        pipeline = self.model_service.model_pipeline
-        if pipeline is None:
-            raise ModelNotReadyError("Model pipeline reference is null.", status="SYSTEM_ERROR")
+        pipeline, model_id, model_version, verification_status = snapshot
 
         # 2. Prepare DataFrame
         if isinstance(feature_data, dict):
@@ -99,9 +98,9 @@ class PredictionService:
             event = self.audit_service.log_event(
                 event_type="PREDICTION",
                 status="SUCCESS",
-                model_id=self.model_service.model_id,
-                model_version=self.model_service.model_version,
-                verification_status=self.model_service.verification_status,
+                model_id=model_id,
+                model_version=model_version,
+                verification_status=verification_status,
                 prediction=prediction_label,
                 inference_latency_ms=round(inference_latency_ms, 4),
                 details={
@@ -116,9 +115,9 @@ class PredictionService:
             "prediction": prediction_label,
             "prediction_code": pred_int,
             "confidence": round(confidence, 4),
-            "model_id": self.model_service.model_id,
-            "model_version": self.model_service.model_version,
-            "verification_status": self.model_service.verification_status,
+            "model_id": model_id,
+            "model_version": model_version,
+            "verification_status": verification_status,
             "event_id": event_id,
             "inference_latency_ms": round(inference_latency_ms, 4),
             "timestamp": timestamp,

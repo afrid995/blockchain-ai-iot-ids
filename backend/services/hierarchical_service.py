@@ -17,6 +17,7 @@ CRITICAL RESEARCH BOUNDARIES:
 from __future__ import annotations
 
 import datetime
+import threading
 import time
 from typing import Any, Dict, List, Optional, Union
 
@@ -42,22 +43,28 @@ class HierarchicalService:
         stage2_model_service: ModelService,
         audit_service: Optional[AuditService] = None,
         blockchain_client: Optional[BlockchainRegistryClient] = None,
+        lifecycle_lock: Optional[threading.RLock] = None,
     ) -> None:
         self.stage1_model_service = stage1_model_service
         self.stage2_model_service = stage2_model_service
         self.audit_service = audit_service
         self.blockchain_client = blockchain_client
+        self._lock: threading.RLock = (
+            lifecycle_lock if lifecycle_lock is not None else self.stage1_model_service._lock
+        )
 
     @property
     def is_loaded(self) -> bool:
         """Both Stage 1 and Stage 2 models must be successfully loaded."""
-        return self.stage1_model_service.is_loaded and self.stage2_model_service.is_loaded
+        with self._lock:
+            return self.stage1_model_service.is_loaded and self.stage2_model_service.is_loaded
 
     @property
     def verification_status(self) -> str:
         """Composite verification status of the two models."""
-        s1 = self.stage1_model_service.verification_status
-        s2 = self.stage2_model_service.verification_status
+        with self._lock:
+            s1 = self.stage1_model_service.verification_status
+            s2 = self.stage2_model_service.verification_status
         if s1 == "VERIFIED" and s2 == "VERIFIED":
             return "VERIFIED"
         if s1 != "VERIFIED":
@@ -69,8 +76,9 @@ class HierarchicalService:
 
         Startup gate only — not executed per flow.
         """
-        r1 = self.stage1_model_service.verify_and_load(verification_service)
-        r2 = self.stage2_model_service.verify_and_load(verification_service)
+        with self._lock:
+            r1 = self.stage1_model_service.verify_and_load(verification_service)
+            r2 = self.stage2_model_service.verify_and_load(verification_service)
 
         both_verified = bool(r1.get("verified", False) and r2.get("verified", False))
         overall_status = "VERIFIED" if both_verified else (
@@ -88,8 +96,9 @@ class HierarchicalService:
 
     def unload_models(self) -> None:
         """Unload both model artifacts from memory on shutdown."""
-        self.stage1_model_service.unload_model()
-        self.stage2_model_service.unload_model()
+        with self._lock:
+            self.stage1_model_service.unload_model()
+            self.stage2_model_service.unload_model()
 
     def predict(
         self, feature_data: Union[Dict[str, Any], List[Dict[str, Any]], pd.DataFrame]
@@ -104,9 +113,13 @@ class HierarchicalService:
         5. Deterministic advisory recommendation is attached.
         6. Privacy-preserving audit events are emitted (no raw features in DB).
         """
-        # 1. Verification gate check (fail-closed)
-        if not self.is_loaded or self.verification_status != "VERIFIED":
+        # 1. Atomic composite verification gate check: capture consistent Stage 1 & Stage 2 snapshots
+        with self._lock:
+            s1_snap = self.stage1_model_service.get_inference_snapshot()
+            s2_snap = self.stage2_model_service.get_inference_snapshot()
             status_desc = self.verification_status
+
+        if s1_snap is None or s2_snap is None:
             err_msg = (
                 f"Hierarchical inference rejected: Models are not verified or loaded (status: '{status_desc}'). "
                 "Fail-closed verification gate is active."
@@ -122,12 +135,9 @@ class HierarchicalService:
                 )
             raise ModelNotReadyError(err_msg, status=status_desc)
 
-        stage1_pipeline = self.stage1_model_service.model_pipeline
-        stage2_pipeline = self.stage2_model_service.model_pipeline
-        if stage1_pipeline is None or stage2_pipeline is None:
-            raise ModelNotReadyError(
-                "Model pipeline references are null.", status="SYSTEM_ERROR"
-            )
+        stage1_pipeline, s1_model_id, s1_model_version, s1_verif_status = s1_snap
+        stage2_pipeline, s2_model_id, s2_model_version, s2_verif_status = s2_snap
+        composite_verif_status = "VERIFIED" if (s1_verif_status == "VERIFIED" and s2_verif_status == "VERIFIED") else status_desc
 
         # 2. Prepare DataFrame
         if isinstance(feature_data, dict):
@@ -210,9 +220,9 @@ class HierarchicalService:
             event = self.audit_service.log_event(
                 event_type="PREDICTION",
                 status="SUCCESS",
-                model_id=self.stage1_model_service.model_id,
-                model_version=self.stage1_model_service.model_version,
-                verification_status=self.verification_status,
+                model_id=s1_model_id,
+                model_version=s1_model_version,
+                verification_status=composite_verif_status,
                 prediction=final_category,
                 inference_latency_ms=inference_latency_ms,
                 details={
@@ -221,8 +231,8 @@ class HierarchicalService:
                     "stage1_code": s1_code,
                     "stage1_confidence": round(s1_conf, 4),
                     "stage2_invoked": stage2_invoked,
-                    "stage2_model_id": self.stage2_model_service.model_id,
-                    "stage2_model_version": self.stage2_model_service.model_version,
+                    "stage2_model_id": s2_model_id,
+                    "stage2_model_version": s2_model_version,
                     "stage2_prediction": s2_pred,
                     "stage2_confidence": round(s2_conf, 4) if s2_conf is not None else None,
                     "final_prediction": final_category,
@@ -241,9 +251,9 @@ class HierarchicalService:
             self.audit_service.log_event(
                 event_type="ADVISORY_RECOMMENDATION",
                 status="SUCCESS",
-                model_id=self.stage2_model_service.model_id if stage2_invoked else self.stage1_model_service.model_id,
-                model_version=self.stage2_model_service.model_version if stage2_invoked else self.stage1_model_service.model_version,
-                verification_status=self.verification_status,
+                model_id=s2_model_id if stage2_invoked else s1_model_id,
+                model_version=s2_model_version if stage2_invoked else s1_model_version,
+                verification_status=composite_verif_status,
                 prediction=final_category,
                 details={
                     "prediction_event_id": event_id,
@@ -270,11 +280,11 @@ class HierarchicalService:
             "stage2_prediction": s2_pred,
             "stage2_confidence": round(s2_conf, 4) if s2_conf is not None else None,
             "advisory_recommendation": rec,
-            "stage1_model_id": self.stage1_model_service.model_id,
-            "stage1_model_version": self.stage1_model_service.model_version,
-            "stage2_model_id": self.stage2_model_service.model_id,
-            "stage2_model_version": self.stage2_model_service.model_version,
-            "verification_status": self.verification_status,
+            "stage1_model_id": s1_model_id,
+            "stage1_model_version": s1_model_version,
+            "stage2_model_id": s2_model_id,
+            "stage2_model_version": s2_model_version,
+            "verification_status": composite_verif_status,
             "event_id": event_id,
             "inference_latency_ms": round(inference_latency_ms, 4),
             "per_flow_blockchain_queries": per_flow_blockchain_queries,
