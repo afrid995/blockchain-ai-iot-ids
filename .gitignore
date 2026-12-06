@@ -33,3 +33,20 @@ Thumbs.db
 *.sqlite
 *.sqlite3
 backend/data/*.db
+
+# Local environment configuration
+.env
+frontend/.env
+.env.local
+*.env.local
+
+# Runtime artifacts & logs
+.runtime/
+*.log
+npm-debug.log*
+
+# Distribution packages & coverage
+dist_packages/
+coverage/
+.eslintcache
+frontend/dist/
