@@ -125,6 +125,48 @@ class AuditService:
             );
             """
         )
+        self._create_anchor_table(conn)
+
+    @staticmethod
+    def _create_anchor_table(conn: sqlite3.Connection) -> None:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS audit_anchors (
+                local_anchor_id TEXT PRIMARY KEY,
+                stream_id TEXT NOT NULL,
+                stream_key TEXT NOT NULL,
+                contract_address TEXT NOT NULL,
+                chain_id INTEGER NOT NULL,
+                deployment_context_id TEXT NOT NULL,
+                expected_anchor_index INTEGER NOT NULL,
+                committed_sequence INTEGER NOT NULL,
+                chain_head_hash TEXT NOT NULL,
+                previous_anchor_hash TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                transaction_hash TEXT UNIQUE,
+                transaction_status TEXT NOT NULL,
+                block_number INTEGER,
+                block_hash TEXT,
+                anchored_at INTEGER,
+                created_at TEXT NOT NULL,
+                submitted_at TEXT,
+                confirmed_at TEXT,
+                last_checked_at TEXT NOT NULL,
+                error_code TEXT,
+                error_details TEXT
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_anchors_confirmed_idx
+            ON audit_anchors (stream_id, contract_address, expected_anchor_index)
+            WHERE transaction_status = 'CONFIRMED';
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_anchors_status ON audit_anchors (transaction_status, created_at);"
+        )
 
     def _init_db(self) -> None:
         """Atomically initialize or migrate the SQLite audit database."""
@@ -212,6 +254,7 @@ class AuditService:
                         raise AuditMigrationError(
                             f"Expected exactly 1 AUDIT_MIGRATION_BASELINE event, found {baseline_count}."
                         )
+                    self._create_anchor_table(conn)
                     conn.execute("COMMIT;")
                     return
 
@@ -956,3 +999,360 @@ class AuditService:
             "entry_hash": row["entry_hash"],
             "integrity_scope": row["integrity_scope"],
         }
+
+    # ------------------------------------------------------------------
+    # Phase 7E.4: Consistent Verification Snapshot & Anchor Lifecycle
+    # ------------------------------------------------------------------
+
+    def get_integrity_verification_snapshot(self) -> Dict[str, Any]:
+        """Obtain a consistent BEGIN DEFERRED snapshot with recomputed sequence->hash mapping."""
+        mismatches: List[str] = []
+        sequence_hashes: Dict[int, str] = {}
+        conn = self._get_connection(manual_tx=True)
+        try:
+            conn.execute("BEGIN DEFERRED;")
+            meta = conn.execute("SELECT * FROM audit_stream_meta WHERE id = 1;").fetchone()
+            if meta is None:
+                return {
+                    "local_chain_status": "VERIFICATION_ERROR",
+                    "legacy_snapshot_status": "VERIFICATION_ERROR",
+                    "stream_id": None,
+                    "schema_version": AUDIT_SCHEMA_VERSION,
+                    "total_event_count": 0,
+                    "legacy_record_count": 0,
+                    "chained_record_count": 0,
+                    "verified_through_sequence": 0,
+                    "local_head_sequence": 0,
+                    "local_head_hash": GENESIS_HASH,
+                    "legacy_max_id": 0,
+                    "legacy_snapshot_digest": GENESIS_HASH,
+                    "sequence_hashes": {},
+                    "mismatches": ["Missing audit_stream_meta row."],
+                }
+
+            stream_id = validate_stream_id(meta["stream_id"])
+            schema_version = int(meta["schema_version"])
+            expected_head_seq = int(meta["chain_head_sequence"])
+            expected_head_hash = validate_sha256_hex(meta["chain_head_hash"], "chain_head_hash")
+            expected_legacy_count = int(meta["legacy_row_count"])
+            expected_legacy_max_id = int(meta["legacy_max_id"])
+            expected_legacy_digest = validate_sha256_hex(
+                meta["legacy_snapshot_digest"], "legacy_snapshot_digest"
+            )
+
+            def _iter_legacy():
+                cur = conn.execute(
+                    """
+                    SELECT id, event_id, timestamp, event_type, model_id, model_version,
+                           verification_status, prediction, inference_latency_ms,
+                           verification_latency_ms, status, details_json
+                    FROM security_events
+                    WHERE integrity_scope = 'LEGACY_UNPROTECTED'
+                    ORDER BY id ASC;
+                    """
+                )
+                while True:
+                    batch = cur.fetchmany(500)
+                    if not batch:
+                        break
+                    for r in batch:
+                        yield r
+
+            actual_legacy_digest, actual_legacy_count, actual_legacy_max_id = (
+                compute_legacy_snapshot_digest(_iter_legacy())
+            )
+            legacy_match = (
+                actual_legacy_digest == expected_legacy_digest
+                and actual_legacy_count == expected_legacy_count
+                and actual_legacy_max_id == expected_legacy_max_id
+            )
+            if not legacy_match:
+                mismatches.append(
+                    f"Legacy snapshot mismatch: expected ({expected_legacy_count}, max_id={expected_legacy_max_id}, {expected_legacy_digest[:12]}...), "
+                    f"observed ({actual_legacy_count}, max_id={actual_legacy_max_id}, {actual_legacy_digest[:12]}...)."
+                )
+
+            bad_scope_cnt = conn.execute(
+                """
+                SELECT COUNT(*) FROM security_events
+                WHERE integrity_scope IS NULL
+                   OR integrity_scope NOT IN ('LEGACY_UNPROTECTED', 'CHAINED')
+                   OR (integrity_scope = 'CHAINED' AND sequence IS NULL)
+                   OR (integrity_scope = 'LEGACY_UNPROTECTED' AND sequence IS NOT NULL);
+                """
+            ).fetchone()[0]
+            if bad_scope_cnt > 0:
+                mismatches.append(f"Found {bad_scope_cnt} row(s) with invalid integrity_scope or sequence state.")
+
+            baselines = conn.execute(
+                "SELECT sequence FROM security_events WHERE event_type = 'AUDIT_MIGRATION_BASELINE';"
+            ).fetchall()
+            if len(baselines) != 1 or baselines[0]["sequence"] != 1:
+                mismatches.append(f"Invalid AUDIT_MIGRATION_BASELINE count/sequence: count={len(baselines)}.")
+
+            expected_seq = 1
+            expected_prev = GENESIS_HASH
+            verified_through = 0
+            last_hash = GENESIS_HASH
+            chained_count = 0
+
+            cur = conn.execute(
+                """
+                SELECT id, event_id, timestamp, event_type, model_id, model_version,
+                       verification_status, prediction, inference_latency_ms,
+                       verification_latency_ms, status, details_json,
+                       stream_id, schema_version, sequence, previous_hash, entry_hash
+                FROM security_events
+                WHERE integrity_scope = 'CHAINED'
+                ORDER BY sequence ASC, id ASC;
+                """
+            )
+            while True:
+                batch = cur.fetchmany(500)
+                if not batch:
+                    break
+                for r in batch:
+                    chained_count += 1
+                    seq = r["sequence"]
+                    if seq != expected_seq:
+                        mismatches.append(f"Sequence discontinuity at row id={r['id']}: expected {expected_seq}, got {seq}.")
+                        break
+                    if r["stream_id"] != stream_id:
+                        mismatches.append(f"Stream ID mismatch at sequence={seq}.")
+                        break
+                    if r["previous_hash"] != expected_prev:
+                        mismatches.append(f"Previous hash mismatch at sequence={seq}.")
+                        break
+                    try:
+                        parsed_details = parse_details_json_strict(r["details_json"])
+                        _, recomputed_hash = compute_event_commitment(
+                            schema_version=int(r["schema_version"]),
+                            stream_id=r["stream_id"],
+                            sequence=int(seq),
+                            row_id=int(r["id"]),
+                            event_id=r["event_id"],
+                            timestamp=r["timestamp"],
+                            event_type=r["event_type"],
+                            status=r["status"],
+                            model_id=r["model_id"],
+                            model_version=r["model_version"],
+                            verification_status=r["verification_status"],
+                            prediction=r["prediction"],
+                            inference_latency_ms=r["inference_latency_ms"],
+                            verification_latency_ms=r["verification_latency_ms"],
+                            details=parsed_details,
+                            previous_hash=r["previous_hash"],
+                        )
+                    except Exception as ser_exc:
+                        mismatches.append(f"Serialization/hash error at sequence={seq}: {ser_exc}")
+                        break
+
+                    if r["entry_hash"] != recomputed_hash:
+                        mismatches.append(f"Entry hash mismatch at sequence={seq} (row id={r['id']}).")
+                        break
+
+                    sequence_hashes[int(seq)] = recomputed_hash
+                    verified_through = int(seq)
+                    last_hash = recomputed_hash
+                    expected_prev = recomputed_hash
+                    expected_seq += 1
+                if mismatches:
+                    break
+
+            if not mismatches and (verified_through != expected_head_seq or last_hash != expected_head_hash):
+                mismatches.append(
+                    f"Chain head mismatch: meta=({expected_head_seq}, {expected_head_hash[:12]}...), "
+                    f"actual=({verified_through}, {last_hash[:12]}...)."
+                )
+
+            total_count = int(conn.execute("SELECT COUNT(*) FROM security_events;").fetchone()[0])
+            conn.execute("COMMIT;")
+            return {
+                "local_chain_status": "LOCAL_CHAIN_VALID" if not mismatches else "LOCAL_CHAIN_INVALID",
+                "legacy_snapshot_status": "LEGACY_SNAPSHOT_MATCH" if legacy_match else "LEGACY_SNAPSHOT_MISMATCH",
+                "stream_id": stream_id,
+                "schema_version": schema_version,
+                "total_event_count": total_count,
+                "legacy_record_count": actual_legacy_count,
+                "chained_record_count": chained_count,
+                "verified_through_sequence": verified_through,
+                "local_head_sequence": expected_head_seq,
+                "local_head_hash": expected_head_hash,
+                "legacy_max_id": actual_legacy_max_id,
+                "legacy_snapshot_digest": actual_legacy_digest,
+                "sequence_hashes": sequence_hashes,
+                "mismatches": mismatches,
+            }
+        except Exception as exc:
+            try:
+                conn.execute("ROLLBACK;")
+            except Exception:
+                pass
+            return {
+                "local_chain_status": "VERIFICATION_ERROR",
+                "legacy_snapshot_status": "VERIFICATION_ERROR",
+                "stream_id": None,
+                "schema_version": AUDIT_SCHEMA_VERSION,
+                "total_event_count": 0,
+                "legacy_record_count": 0,
+                "chained_record_count": 0,
+                "verified_through_sequence": 0,
+                "local_head_sequence": 0,
+                "local_head_hash": GENESIS_HASH,
+                "legacy_max_id": 0,
+                "legacy_snapshot_digest": GENESIS_HASH,
+                "sequence_hashes": {},
+                "mismatches": [f"Verification execution error: {exc}"],
+            }
+        finally:
+            conn.close()
+
+    def create_prepared_anchor(
+        self,
+        *,
+        local_anchor_id: str,
+        stream_id: str,
+        stream_key: str,
+        contract_address: str,
+        chain_id: int,
+        deployment_context_id: str,
+        expected_anchor_index: int,
+        committed_sequence: int,
+        chain_head_hash: str,
+        previous_anchor_hash: str,
+        schema_version: int,
+    ) -> Dict[str, Any]:
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        with self._write_lock:
+            conn = self._get_connection(manual_tx=True)
+            try:
+                conn.execute("BEGIN IMMEDIATE;")
+                conn.execute(
+                    """
+                    INSERT INTO audit_anchors (
+                        local_anchor_id, stream_id, stream_key, contract_address, chain_id,
+                        deployment_context_id, expected_anchor_index, committed_sequence,
+                        chain_head_hash, previous_anchor_hash, schema_version,
+                        transaction_status, created_at, last_checked_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PREPARED', ?, ?);
+                    """,
+                    (
+                        local_anchor_id, stream_id, stream_key, contract_address, int(chain_id),
+                        deployment_context_id, int(expected_anchor_index), int(committed_sequence),
+                        chain_head_hash, previous_anchor_hash, int(schema_version),
+                        now, now,
+                    ),
+                )
+                row = conn.execute(
+                    "SELECT * FROM audit_anchors WHERE local_anchor_id = ?;",
+                    (local_anchor_id,),
+                ).fetchone()
+                conn.execute("COMMIT;")
+                return dict(row)
+            except Exception as exc:
+                try:
+                    conn.execute("ROLLBACK;")
+                except Exception:
+                    pass
+                raise AuditWriteError(f"AUDIT_WRITE_FAILED: Failed to create PREPARED anchor: {exc}") from exc
+            finally:
+                conn.close()
+
+    def update_anchor_lifecycle(self, local_anchor_id: str, **fields: Any) -> Dict[str, Any]:
+        allowed = {
+            "transaction_hash", "transaction_status", "block_number", "block_hash",
+            "anchored_at", "submitted_at", "confirmed_at", "last_checked_at",
+            "error_code", "error_details", "expected_anchor_index",
+        }
+        updates = {k: v for k, v in fields.items() if k in allowed}
+        updates.setdefault("last_checked_at", datetime.datetime.now(datetime.timezone.utc).isoformat())
+        set_clause = ", ".join(f"{k} = ?" for k in updates.keys())
+        params = list(updates.values()) + [local_anchor_id]
+        with self._write_lock:
+            conn = self._get_connection(manual_tx=True)
+            try:
+                conn.execute("BEGIN IMMEDIATE;")
+                conn.execute(
+                    f"UPDATE audit_anchors SET {set_clause} WHERE local_anchor_id = ?;",
+                    params,
+                )
+                row = conn.execute(
+                    "SELECT * FROM audit_anchors WHERE local_anchor_id = ?;",
+                    (local_anchor_id,),
+                ).fetchone()
+                conn.execute("COMMIT;")
+                if row is None:
+                    raise AuditWriteError(f"AUDIT_WRITE_FAILED: Unknown local_anchor_id {local_anchor_id}")
+                return dict(row)
+            except AuditWriteError:
+                try:
+                    conn.execute("ROLLBACK;")
+                except Exception:
+                    pass
+                raise
+            except Exception as exc:
+                try:
+                    conn.execute("ROLLBACK;")
+                except Exception:
+                    pass
+                raise AuditWriteError(f"AUDIT_WRITE_FAILED: Failed to update anchor lifecycle: {exc}") from exc
+            finally:
+                conn.close()
+
+    def list_anchors(
+        self, limit: int = 50, offset: int = 0, status_filter: Optional[str] = None
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        conn = self._get_connection()
+        try:
+            where = ""
+            params: List[Any] = []
+            if status_filter:
+                where = "WHERE transaction_status = ?"
+                params.append(status_filter)
+            total = int(conn.execute(f"SELECT COUNT(*) FROM audit_anchors {where};", params).fetchone()[0])
+            rows = conn.execute(
+                f"SELECT * FROM audit_anchors {where} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?;",
+                (*params, limit, offset),
+            ).fetchall()
+            return [dict(r) for r in rows], total
+        finally:
+            conn.close()
+
+    def get_anchor_record(self, local_anchor_id: str) -> Optional[Dict[str, Any]]:
+        conn = self._get_connection()
+        try:
+            row = conn.execute(
+                "SELECT * FROM audit_anchors WHERE local_anchor_id = ?;",
+                (local_anchor_id,),
+            ).fetchone()
+            return dict(row) if row is not None else None
+        finally:
+            conn.close()
+
+    def get_unresolved_anchors(self) -> List[Dict[str, Any]]:
+        conn = self._get_connection()
+        try:
+            rows = conn.execute(
+                """
+                SELECT * FROM audit_anchors
+                WHERE transaction_status IN ('PREPARED', 'SUBMITTED', 'CONFIRMATION_UNCERTAIN')
+                ORDER BY created_at ASC, rowid ASC;
+                """
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def get_latest_confirmed_anchor(self) -> Optional[Dict[str, Any]]:
+        conn = self._get_connection()
+        try:
+            row = conn.execute(
+                """
+                SELECT * FROM audit_anchors
+                WHERE transaction_status = 'CONFIRMED'
+                ORDER BY expected_anchor_index DESC, committed_sequence DESC LIMIT 1;
+                """
+            ).fetchone()
+            return dict(row) if row is not None else None
+        finally:
+            conn.close()

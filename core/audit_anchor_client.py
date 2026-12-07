@@ -260,6 +260,49 @@ class AuditAnchorClient:
                 "Live blockchain context does not match expected AuditAnchorRegistry deployment metadata.",
                 details={"mismatches": mismatches},
             )
+
+        # Independently verify deployment tx/block identity when present in expected metadata
+        exp_tx = expected.get("deployment_tx_hash")
+        exp_blk_num = expected.get("deployment_block_number")
+        exp_blk_hash = expected.get("deployment_block_hash")
+        if exp_tx:
+            try:
+                dep_receipt = self.w3.eth.get_transaction_receipt(exp_tx)
+            except Exception:
+                dep_receipt = None
+            if dep_receipt is None:
+                mismatches["deployment_tx_hash"] = {"expected": exp_tx, "actual": None}
+            else:
+                if int(dep_receipt.get("status", 0)) != 1:
+                    mismatches["deployment_tx_status"] = {"expected": 1, "actual": dep_receipt.get("status")}
+                rcpt_addr = dep_receipt.get("contractAddress")
+                if not rcpt_addr or rcpt_addr.lower() != live["contract_address"].lower():
+                    mismatches["deployment_tx_contract"] = {
+                        "expected": live["contract_address"],
+                        "actual": rcpt_addr,
+                    }
+                if exp_blk_num is not None and int(dep_receipt["blockNumber"]) != int(exp_blk_num):
+                    mismatches["deployment_block_number"] = {
+                        "expected": exp_blk_num,
+                        "actual": int(dep_receipt["blockNumber"]),
+                    }
+        if exp_blk_num is not None and exp_blk_hash:
+            try:
+                blk = self.w3.eth.get_block(int(exp_blk_num))
+                actual_blk_hash = _normalize_block_hash(blk["hash"])
+            except Exception:
+                actual_blk_hash = None
+            if not actual_blk_hash or actual_blk_hash.lower() != str(exp_blk_hash).lower():
+                mismatches["deployment_block_hash"] = {
+                    "expected": exp_blk_hash,
+                    "actual": actual_blk_hash,
+                }
+        if mismatches:
+            raise AuditAnchorError(
+                "AUDIT_DEPLOYMENT_MISMATCH",
+                "Deployment transaction or block identity does not match expected AuditAnchorRegistry metadata.",
+                details={"mismatches": mismatches},
+            )
         return live
 
     def deploy_contract(
@@ -361,7 +404,35 @@ class AuditAnchorClient:
             raise AuditAnchorError("ANCHOR_NOT_FOUND", str(exc)) from exc
         return self._decode_anchor_record(raw, stream_id=stream_id)
 
-    def submit_anchor(
+    def get_transaction_status(self, tx_hash: str) -> Dict[str, Any]:
+        """Inspect transaction receipt/pending status on-chain for Phase 7E.4 reconciliation."""
+        self._require_connection()
+        try:
+            receipt = self.w3.eth.get_transaction_receipt(tx_hash)
+        except Exception:
+            receipt = None
+        if receipt is not None:
+            blk_num = int(receipt["blockNumber"])
+            try:
+                blk_hash = _normalize_block_hash(self.w3.eth.get_block(blk_num)["hash"])
+            except Exception:
+                blk_hash = None
+            return {
+                "state": "CONFIRMED" if int(receipt["status"]) == 1 else "FAILED",
+                "receipt": receipt,
+                "block_number": blk_num,
+                "block_hash": blk_hash,
+                "gas_used": int(receipt.get("gasUsed", 0)),
+            }
+        try:
+            tx = self.w3.eth.get_transaction(tx_hash)
+            if tx is not None:
+                return {"state": "PENDING", "receipt": None, "block_number": None, "block_hash": None}
+        except Exception:
+            pass
+        return {"state": "NOT_FOUND", "receipt": None, "block_number": None, "block_hash": None}
+
+    def submit_anchor_tx(
         self,
         stream_id: str,
         committed_sequence: int,
@@ -369,9 +440,8 @@ class AuditAnchorClient:
         previous_anchor_hash: str = GENESIS_HASH,
         schema_version: int = AUDIT_SCHEMA_VERSION,
         sender_address: Optional[str] = None,
-        wait_timeout_seconds: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Submit a checkpoint, verify receipt, validate AnchorSubmitted event, and read back."""
+        """Validate inputs/context and submit submitAnchor transaction, returning tx_hash immediately."""
         stream_key = self._stream_key(stream_id)
         if isinstance(committed_sequence, bool) or not isinstance(committed_sequence, int) or committed_sequence < 1:
             raise AuditAnchorError(
@@ -395,8 +465,6 @@ class AuditAnchorClient:
         assert self.contract is not None
 
         sender = Web3.to_checksum_address(sender_address or self.w3.eth.accounts[0])
-        timeout = wait_timeout_seconds if wait_timeout_seconds is not None else self.receipt_timeout_seconds
-
         try:
             tx_hash = self.contract.functions.submitAnchor(
                 stream_key,
@@ -410,9 +478,41 @@ class AuditAnchorClient:
         except Web3Exception as exc:
             raise AuditAnchorError("AUDIT_BLOCKCHAIN_UNAVAILABLE", f"Transaction submission failed: {exc}") from exc
 
+        return {
+            "tx_hash": _normalize_block_hash(tx_hash),
+            "stream_id": stream_id,
+            "stream_id_bytes32": stream_key.hex().lower(),
+            "committed_sequence": committed_sequence,
+            "chain_head_hash": norm_head_hex,
+            "previous_anchor_hash": norm_prev_hex,
+            "schema_version": schema_version,
+            "sender": sender,
+        }
+
+    def confirm_anchor_tx(
+        self,
+        tx_hash: str,
+        stream_id: str,
+        committed_sequence: int,
+        chain_head_hash: str,
+        previous_anchor_hash: str = GENESIS_HASH,
+        schema_version: int = AUDIT_SCHEMA_VERSION,
+        sender_address: Optional[str] = None,
+        wait_timeout_seconds: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Wait for tx receipt, validate AnchorSubmitted event, and read back stored checkpoint."""
+        stream_key = self._stream_key(stream_id)
+        norm_head_hex = chain_head_hex_to_bytes32(chain_head_hash, allow_zero=False).hex().lower()
+        norm_prev_hex = chain_head_hex_to_bytes32(previous_anchor_hash, allow_zero=True).hex().lower()
+        self._require_contract()
+        assert self.contract is not None and self.contract_address is not None
+
+        sender = Web3.to_checksum_address(sender_address or self.w3.eth.accounts[0])
+        timeout = wait_timeout_seconds if wait_timeout_seconds is not None else self.receipt_timeout_seconds
         tx_hash_hex = _normalize_block_hash(tx_hash)
+
         try:
-            receipt = self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=timeout)
+            receipt = self.w3.eth.wait_for_transaction_receipt(tx_hash_hex, timeout=timeout)
         except (TimeExhausted, TimeoutError) as exc:
             raise AuditAnchorError(
                 "ANCHOR_RECEIPT_TIMEOUT",
@@ -426,11 +526,12 @@ class AuditAnchorClient:
                 details={"tx_hash": tx_hash_hex},
             ) from exc
 
+        block_num = int(receipt["blockNumber"])
         if int(receipt["status"]) != 1:
             raise AuditAnchorError(
                 "ANCHOR_RECEIPT_FAILED",
                 f"Transaction {tx_hash_hex} failed on-chain (status={receipt['status']}).",
-                details={"tx_hash": tx_hash_hex, "block_number": int(receipt["blockNumber"])},
+                details={"tx_hash": tx_hash_hex, "block_number": block_num},
             )
 
         events = self.contract.events.AnchorSubmitted().process_receipt(receipt)
@@ -473,10 +574,16 @@ class AuditAnchorClient:
                 details={"tx_hash": tx_hash_hex, "anchor_index": anchor_index, "readback": readback},
             )
 
+        try:
+            block_hash = _normalize_block_hash(self.w3.eth.get_block(block_num)["hash"])
+        except Exception:
+            block_hash = None
+
         return {
             "confirmed": True,
             "tx_hash": tx_hash_hex,
-            "block_number": int(receipt["blockNumber"]),
+            "block_number": block_num,
+            "block_hash": block_hash,
             "gas_used": int(receipt["gasUsed"]),
             "anchor_index": anchor_index,
             "stream_id": stream_id,
@@ -489,3 +596,33 @@ class AuditAnchorClient:
             "anchored_at": readback["anchored_at"],
             "readback": readback,
         }
+
+    def submit_anchor(
+        self,
+        stream_id: str,
+        committed_sequence: int,
+        chain_head_hash: str,
+        previous_anchor_hash: str = GENESIS_HASH,
+        schema_version: int = AUDIT_SCHEMA_VERSION,
+        sender_address: Optional[str] = None,
+        wait_timeout_seconds: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Submit a checkpoint, verify receipt, validate AnchorSubmitted event, and read back."""
+        submitted = self.submit_anchor_tx(
+            stream_id=stream_id,
+            committed_sequence=committed_sequence,
+            chain_head_hash=chain_head_hash,
+            previous_anchor_hash=previous_anchor_hash,
+            schema_version=schema_version,
+            sender_address=sender_address,
+        )
+        return self.confirm_anchor_tx(
+            tx_hash=submitted["tx_hash"],
+            stream_id=stream_id,
+            committed_sequence=committed_sequence,
+            chain_head_hash=chain_head_hash,
+            previous_anchor_hash=previous_anchor_hash,
+            schema_version=schema_version,
+            sender_address=submitted["sender"],
+            wait_timeout_seconds=wait_timeout_seconds,
+        )

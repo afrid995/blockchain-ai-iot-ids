@@ -15,9 +15,12 @@ import pytest
 
 from backend.config import settings
 from backend.main import create_app as _real_create_app
+from backend.services.audit_integrity_service import TrustReferenceManager
 from backend.services.audit_service import AuditService
 
 _OPERATIONAL_AUDIT_DB = (settings.PROJECT_ROOT / "backend" / "data" / "audit.db").resolve()
+_OPERATIONAL_TRUST_CONTEXT = (settings.PROJECT_ROOT / "blockchain" / "deployment" / "audit_trust_context.json").resolve()
+_OPERATIONAL_AUDIT_DEPLOYMENT = (settings.PROJECT_ROOT / "blockchain" / "deployment" / "audit_anchor_deployment.json").resolve()
 
 
 def _resolve_sqlite_target(database: object) -> Path | None:
@@ -49,8 +52,19 @@ def enforce_test_audit_db_isolation():
     """Fail immediately if any test attempts to target backend/data/audit.db."""
     orig_audit_init = AuditService.__init__
     orig_sqlite_connect = sqlite3.connect
+    orig_trust_init = TrustReferenceManager.__init__
 
     import backend.main as backend_main
+
+    @functools.wraps(orig_trust_init)
+    def guarded_trust_init(self, trust_context_path, *args, **kwargs):
+        resolved = Path(trust_context_path).resolve()
+        if resolved == _OPERATIONAL_TRUST_CONTEXT:
+            raise RuntimeError(
+                f"TEST_TRUST_ISOLATION_VIOLATION: TrustReferenceManager attempted to access operational "
+                f"trust reference {_OPERATIONAL_TRUST_CONTEXT}."
+            )
+        return orig_trust_init(self, trust_context_path, *args, **kwargs)
 
     @functools.wraps(orig_audit_init)
     def guarded_audit_init(self, db_path=None, *args, **kwargs):
@@ -77,9 +91,11 @@ def enforce_test_audit_db_isolation():
     AuditService.__init__ = guarded_audit_init
     backend_main.create_app = guarded_create_app
     sqlite3.connect = guarded_sqlite_connect
+    TrustReferenceManager.__init__ = guarded_trust_init
     try:
         yield
     finally:
         AuditService.__init__ = orig_audit_init
         backend_main.create_app = _real_create_app
         sqlite3.connect = orig_sqlite_connect
+        TrustReferenceManager.__init__ = orig_trust_init

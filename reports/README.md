@@ -101,6 +101,8 @@ See [final_project_scope_and_roadmap.md](final_project_scope_and_roadmap.md) for
    - [phase7e2_validation_report.md](phase7e2_validation_report.md) — Phase 7E.2 test reconciliation (`H01`–`H47`, `F01`–`F12`), DB isolation, and regression evidence.
    - [phase7e3_audit_anchor_contract_report.md](phase7e3_audit_anchor_contract_report.md) — Phase 7E.3 `AuditAnchorRegistry.sol`, deployment safety, and `AuditAnchorClient` architecture.
    - [phase7e3_validation_report.md](phase7e3_validation_report.md) — Phase 7E.3 contract (`C01`–`C30`), client (`B01`–`B23`), E2E, gas, and regression validation.
+   - [phase7e4_audit_anchoring_report.md](phase7e4_audit_anchoring_report.md) — Phase 7E.4 `AuditIntegrityService`, trust reference, `audit_anchors`, recovery, and APIs.
+   - [phase7e4_validation_report.md](phase7e4_validation_report.md) — Phase 7E.4 validation (`V01`–`V25`, `A01`–`A25`, `P01`–`P20`), E2E, and regression evidence.
 2. **Phase 8:** Dataset-Based Intrusion Prevention Simulation (flow-level allow/reject in a simulated protected service delivery path).
 3. **Phase 9:** Integrated System and Security Validation.
 4. **Phase 10:** Final Research and Performance Evaluation.

@@ -23,6 +23,10 @@ from fastapi.responses import JSONResponse
 from backend.config import settings
 from backend.schemas import (
     AuditSummaryResponse,
+    AuditAnchorRecordResponse,
+    AuditAnchorsListResponse,
+    AuditAnchorSubmitResponse,
+    AuditIntegrityStatusResponse,
     DatasetInfoResponse,
     DatasetPaginatedResponse,
     DatasetRecordItem,
@@ -39,6 +43,10 @@ from backend.schemas import (
     SecurityEventsListResponse,
     SecurityTestScenarioRequest,
 )
+from backend.services.audit_integrity_service import (
+    AuditIntegrityOperationError,
+    AuditIntegrityService,
+)
 from backend.services.audit_service import AuditService, AuditWriteError
 from backend.services.dataset_service import DatasetService
 from backend.services.hierarchical_service import HierarchicalService
@@ -46,6 +54,7 @@ from backend.services.model_service import ModelLoadError, ModelService
 from backend.services.prediction_service import ModelNotReadyError, PredictionService
 from backend.services.security_testing_service import SecurityTestingService
 from backend.services.verification_service import VerificationService
+from core.audit_anchor_client import AuditAnchorClient
 from core.blockchain import BlockchainRegistryClient
 
 
@@ -53,6 +62,9 @@ def create_app(
     blockchain_client: Any = "AUTO",
     audit_db_path: Optional[str] = None,
     auto_verify: Optional[bool] = None,
+    anchor_client: Any = "AUTO",
+    audit_trust_context_path: Optional[str] = None,
+    audit_deployment_metadata: Optional[Dict[str, Any]] = None,
 ) -> FastAPI:
     """Application factory facilitating dependency injection for production and testing."""
 
@@ -120,6 +132,44 @@ def create_app(
     dataset_service = DatasetService(
         dataset_path=settings.TESTING_DATASET_PATH,
         expected_sha256=settings.EXPECTED_TEST_DATASET_SHA256,
+    )
+
+    if audit_trust_context_path is not None:
+        effective_trust_path = Path(audit_trust_context_path)
+    elif audit_db_path is not None:
+        effective_trust_path = Path(audit_db_path).with_name("audit_trust_context.json")
+    else:
+        effective_trust_path = settings.AUDIT_TRUST_CONTEXT_PATH
+
+    effective_audit_dep_meta = audit_deployment_metadata
+    if effective_audit_dep_meta is None and audit_db_path is None and settings.AUDIT_ANCHOR_DEPLOYMENT_PATH.exists():
+        try:
+            with open(settings.AUDIT_ANCHOR_DEPLOYMENT_PATH, "r", encoding="utf-8") as f_dep:
+                effective_audit_dep_meta = json.load(f_dep)
+        except Exception:
+            effective_audit_dep_meta = None
+
+    if anchor_client == "AUTO":
+        if blockchain_client is None:
+            effective_anchor_client = None
+        else:
+            try:
+                effective_anchor_client = AuditAnchorClient(
+                    rpc_url=settings.RPC_URL,
+                    contract_address=settings.AUDIT_ANCHOR_CONTRACT_ADDRESS,
+                    artifact_path=settings.AUDIT_ANCHOR_ARTIFACT_PATH,
+                    deployment_metadata=effective_audit_dep_meta,
+                )
+            except Exception:
+                effective_anchor_client = None
+    else:
+        effective_anchor_client = anchor_client
+
+    audit_integrity_service = AuditIntegrityService(
+        audit_service=audit_service,
+        anchor_client=effective_anchor_client,
+        trust_context_path=effective_trust_path,
+        deployment_metadata=effective_audit_dep_meta,
     )
 
     security_testing_service = SecurityTestingService(
@@ -197,6 +247,8 @@ def create_app(
     app.state.hierarchical_service = hierarchical_service
     app.state.dataset_service = dataset_service
     app.state.blockchain_client = effective_client
+    app.state.audit_anchor_client = effective_anchor_client
+    app.state.audit_integrity_service = audit_integrity_service
 
     # CORS configuration
     app.add_middleware(
@@ -611,6 +663,49 @@ def create_app(
                 detail=f"Security event with ID '{event_id}' not found.",
             )
         return SecurityEventSchema(**event)
+
+    @app.get("/audit/integrity/status", response_model=AuditIntegrityStatusResponse, tags=["Audit Integrity"])
+    async def get_audit_integrity_status():
+        """Read-only audit integrity snapshot clearly distinguishing cached vs current local state."""
+        return AuditIntegrityStatusResponse(**audit_integrity_service.get_integrity_status())
+
+    @app.post("/audit/integrity/verify", response_model=AuditIntegrityStatusResponse, tags=["Audit Integrity"])
+    async def verify_audit_integrity():
+        """Execute full independent audit verification across local SQLite, trust reference, and blockchain."""
+        return AuditIntegrityStatusResponse(**audit_integrity_service.verify_integrity())
+
+    @app.post("/audit/anchors", response_model=AuditAnchorSubmitResponse, tags=["Audit Integrity"])
+    async def create_manual_audit_anchor():
+        """Manually anchor eligible pending chained audit events to AuditAnchorRegistry."""
+        try:
+            res = audit_integrity_service.anchor_pending()
+            return AuditAnchorSubmitResponse(**res)
+        except AuditIntegrityOperationError as exc:
+            return JSONResponse(
+                status_code=exc.http_status,
+                content={"detail": exc.message, "error_code": exc.error_code, **exc.details},
+            )
+
+    @app.get("/audit/anchors", response_model=AuditAnchorsListResponse, tags=["Audit Integrity"])
+    async def list_audit_anchors(
+        limit: int = Query(default=50, ge=1, le=500, description="Maximum anchor records to return"),
+        offset: int = Query(default=0, ge=0, description="Offset for pagination"),
+        status_filter: Optional[str] = Query(default=None, description="Optional transaction_status filter"),
+    ):
+        """List persisted audit anchor lifecycle records."""
+        res = audit_integrity_service.list_anchors(limit=limit, offset=offset, status_filter=status_filter)
+        return AuditAnchorsListResponse(**res)
+
+    @app.get("/audit/anchors/{anchor_id}", response_model=AuditAnchorRecordResponse, tags=["Audit Integrity"])
+    async def get_audit_anchor(anchor_id: str):
+        """Retrieve a specific anchor lifecycle record by its local_anchor_id UUID."""
+        rec = audit_integrity_service.get_anchor_record(anchor_id)
+        if rec is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Audit anchor record '{anchor_id}' not found.",
+            )
+        return AuditAnchorRecordResponse(**rec)
 
     @app.get("/dataset/info", response_model=DatasetInfoResponse, tags=["Dataset Explorer"])
     async def get_dataset_info():

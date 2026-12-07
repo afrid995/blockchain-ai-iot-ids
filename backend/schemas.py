@@ -264,3 +264,81 @@ class DatasetPaginatedResponse(BaseModel):
     total_pages: int
     records: List[DatasetRecordItem]
 
+
+class AuditIntegrityStatusResponse(BaseModel):
+    """Multi-dimensional audit integrity & blockchain anchoring status (Phase 7E.4)."""
+    overall_status: str
+    local_chain_status: str
+    legacy_snapshot_status: str
+    blockchain_verification_status: str
+    trust_context_status: str
+    anchor_operation_status: str
+    stream_id: Optional[str] = None
+    schema_version: int
+    total_event_count: int
+    legacy_record_count: int
+    chained_record_count: int
+    anchored_chained_count: int
+    pending_chained_count: int
+    latest_anchor_index: int
+    verified_through_sequence: int
+    local_head_sequence: int
+    local_head_hash: Optional[str] = None
+    latest_anchor_hash: Optional[str] = None
+    legacy_snapshot_digest: Optional[str] = None
+    blockchain_available: bool
+    is_cached: bool
+    verification_timestamp: str
+    mismatches: List[str] = Field(default_factory=list)
+    cached_verification: Optional[Dict[str, Any]] = None
+
+
+class AuditAnchorSubmitResponse(BaseModel):
+    """Response for manual checkpoint anchor submission (`POST /audit/anchors`)."""
+    anchored: bool
+    local_anchor_id: str
+    anchor_index: int
+    committed_sequence: int
+    chain_head_hash: str
+    previous_anchor_hash: str
+    transaction_hash: str
+    block_number: Optional[int] = None
+    block_hash: Optional[str] = None
+    gas_used: int
+    transaction_status: str
+    stream_id: str
+
+
+class AuditAnchorRecordResponse(BaseModel):
+    """Persisted anchor lifecycle record (`local_anchor_id` is the local lifecycle UUID)."""
+    local_anchor_id: str
+    stream_id: str
+    stream_key: str
+    contract_address: str
+    chain_id: int
+    deployment_context_id: str
+    expected_anchor_index: int
+    committed_sequence: int
+    chain_head_hash: str
+    previous_anchor_hash: str
+    schema_version: int
+    transaction_hash: Optional[str] = None
+    transaction_status: str
+    block_number: Optional[int] = None
+    block_hash: Optional[str] = None
+    anchored_at: Optional[int] = None
+    created_at: str
+    submitted_at: Optional[str] = None
+    confirmed_at: Optional[str] = None
+    last_checked_at: str
+    error_code: Optional[str] = None
+    error_details: Optional[str] = None
+
+
+class AuditAnchorsListResponse(BaseModel):
+    """Paginated list of audit anchor lifecycle records."""
+    total: int
+    limit: int
+    offset: int
+    anchors: List[AuditAnchorRecordResponse]
+

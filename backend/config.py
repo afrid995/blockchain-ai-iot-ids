@@ -108,6 +108,13 @@ class Settings:
         else:
             self.AUDIT_ANCHOR_CONTRACT_ADDRESS = None
 
+        self.AUDIT_TRUST_CONTEXT_PATH = Path(
+            os.getenv(
+                "AUDIT_TRUST_CONTEXT_PATH",
+                self.PROJECT_ROOT / "blockchain" / "deployment" / "audit_trust_context.json",
+            )
+        )
+
         # Audit storage configuration
         self.AUDIT_DB_PATH = Path(
             os.getenv("AUDIT_DB_PATH", self.PROJECT_ROOT / "backend" / "data" / "audit.db")
