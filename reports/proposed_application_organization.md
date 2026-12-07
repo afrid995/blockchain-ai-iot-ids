@@ -14,7 +14,7 @@
 | **3** | `Intrusion Detection` | `Intrusion Detection` | **Keep** | Primary operational AI detection workbench (`Select -> Inspect -> Analyze -> Advisory -> Ground Truth`). |
 | **4** | `Model Security` | `Model Security` | **Keep** | Forensic on-chain registry ledger (`ModelRegistry.sol` address, registrant, timestamp, 64-hex digests). |
 | **5** | `Security Testing` | `Security Testing` | **Keep** | Controlled negative security simulations + canonical recovery. |
-| **6** | `Audit Log` | `Audit Log` | **Keep** | Forensic SQLite event table & JSON inspection (ready for Phase 7F hash-chain/anchoring columns). |
+| **6** | `Audit Log` | `Audit Log` | **Keep** | Forensic SQLite event table & JSON inspection (ready for Phase 7E hash-chain/anchoring columns). |
 | **7** | `Research Results` | `Research Results` | **Keep** | Offline scientific evaluation on `175,341` UNSW-NB15 records, cleanly separated from live session telemetry. |
 
 ---
@@ -44,7 +44,7 @@
 - **Proposed:** Header -> Info banner -> Error panel -> **Group A: Negative Security Scenarios** (4 buttons: Stage 1 Replacement, Stage 2 Replacement, Missing Artifact, Unregistered Version) + **Group B: Canonical Recovery** (`Restore Canonical Models` visually separated, `ORG-06`) -> `Execution Telemetry`.
 
 ### 2.7 Workspace 6 — `Audit Log` (`AuditLog.jsx`)
-- **Current & Proposed Order (Preserved):** Header + `Refresh` -> `Filter events by type` -> 8-column UTC table -> Pagination -> Unanchored SQLite Boundary Notice -> `Security Event Details` Modal. *(Phase 7F will add `entry_hash` / `chain_status` / `anchor_tx` here.)*
+- **Current & Proposed Order (Preserved):** Header + `Refresh` -> `Filter events by type` -> 8-column UTC table -> Pagination -> Unanchored SQLite Boundary Notice -> `Security Event Details` Modal. *(Phase 7E will add `entry_hash` / `chain_status` / `anchor_tx` here.)*
 
 ### 2.8 Workspace 7 — `Research Results` (`ResearchResults.jsx`)
 - **Current:** Warning banner -> Stage 1 -> Stage 2 -> Latency Profiling -> Cascade Error Analysis.
@@ -86,9 +86,10 @@ reports/
 └── history/                                   # Phases 3–7D.15 historical reports & older PNGs
 ```
 
-### 3.3 Recommended Development Roadmap (`ORG-01`)
-1. **Immediate Pre-7F Cleanup (Optional, Low-Risk):** Docs index (`ORG-02`), unified Stage 1+2 registration script (`ORG-03`), `Dashboard`/`ResearchResults`/`SecurityTesting` UI clarity (`ORG-05`, `ORG-06`, `ORG-08`).
-2. **Phase 7F (Core Academic Priority):** **Blockchain-Anchored Tamper-Evident Auditing** (`prev_hash` / `entry_hash` in SQLite + periodic Merkle/batch root anchoring on-chain) — completes the *"Tamper-Evident Auditing"* title requirement and resolves **Finding C**.
-3. **Phase 7E (Post-7F):** Advanced Blockchain Authorization (key management / role-based governance).
-4. **Phases 8–12 (Optional Practical Extensions):** Simulated blocking, live NIC capture, real-time feature extraction, actual blocking, advanced monitoring.
-5. **Phases 13–14:** Final security & performance evaluation + final thesis/deployment packaging.
+### 3.3 Final Approved Development Roadmap *(Supersedes Historical `ORG-01` Draft)*
+See `reports/final_project_scope_and_roadmap.md` for full scope and exclusions:
+1. **Phase 7E (Next Core Milestone — Renamed from Phase 7F):** **Blockchain-Anchored Tamper-Evident Auditing** (`prev_hash` / `entry_hash` in SQLite + `AuditAnchorRegistry.sol` on-chain checkpoint anchoring) — completes the *"Tamper-Evident Auditing"* title requirement and resolves **Finding C**. *(Original advanced blockchain model authorization Phase 7E permanently removed.)*
+2. **Phase 8:** **Dataset-Based Intrusion Prevention Simulation** (flow-level allow/reject simulation in a protected service delivery path using UNSW-NB15 records).
+3. **Phase 9:** Integrated System and Security Validation.
+4. **Phase 10:** Final Research and Performance Evaluation.
+5. **Phase 11:** Final Documentation and Project Delivery.

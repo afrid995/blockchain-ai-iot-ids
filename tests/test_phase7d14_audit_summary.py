@@ -39,7 +39,7 @@ def test_f01_empty_audit_database(tmp_path: Path):
         assert res.status_code == 200
         body = res.json()
         assert body == {
-            "total_events": 0,
+            "total_events": 1,  # AUDIT_MIGRATION_BASELINE
             "total_predictions": 0,
             "benign_predictions": 0,
             "attack_predictions": 0,
@@ -136,8 +136,8 @@ def test_f02_f04_f05_f06_f07_f09_f10_f15_f16_summary_accuracy_and_isolation(tmp_
         assert sum_res.status_code == 200
         s = sum_res.json()
 
-        # 15 benign + 10 attack + 10 advisory + 2 unknown + 2 verif + 2 load = 41 events
-        assert s["total_events"] == 41
+        # 1 baseline + 15 benign + 10 attack + 10 advisory + 2 unknown + 2 verif + 2 load = 42 events
+        assert s["total_events"] == 42
         # 15 + 10 + 2 = 27 predictions (> 10-row page, advisories excluded)
         assert s["total_predictions"] == 27
         assert s["benign_predictions"] == 15
@@ -150,7 +150,7 @@ def test_f02_f04_f05_f06_f07_f09_f10_f15_f16_summary_accuracy_and_isolation(tmp_
 
         # F15: Zero blockchain queries and zero new audit events written
         assert bc.get_query_count() == queries_before
-        assert tc.get("/audit/summary").json()["total_events"] == 41
+        assert tc.get("/audit/summary").json()["total_events"] == 42
 
 
 def test_f03_summary_handles_more_than_2000_events(tmp_path: Path):
@@ -209,7 +209,7 @@ def test_f03_summary_handles_more_than_2000_events(tmp_path: Path):
         res = tc.get("/audit/summary")
         assert res.status_code == 200
         s = res.json()
-        assert s["total_events"] == 2150
+        assert s["total_events"] == 2151  # 2150 + AUDIT_MIGRATION_BASELINE
         assert s["total_predictions"] == 2150
         assert s["benign_predictions"] == 1200
         assert s["attack_predictions"] == 950
@@ -223,9 +223,9 @@ def test_f08_f17_streaming_summary_and_independent_cross_check(tmp_path: Path):
     db_path = tmp_path / "cross_check.db"
     audit = AuditService(db_path=db_path)
 
-    # Independent expected tallies
+    # Independent expected tallies (includes 1 AUDIT_MIGRATION_BASELINE event)
     expected = {
-        "total_events": 0,
+        "total_events": 1,
         "total_predictions": 0,
         "benign_predictions": 0,
         "attack_predictions": 0,

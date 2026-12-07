@@ -100,7 +100,7 @@ The 7-workspace console follows a logical operational progression (`Security Sol
 >
 > *In **Dashboard** and **Audit Log**, we view full-history SQLite statistics (`GET /audit/summary`) and privacy-preserving audit records (excluding raw 42-feature vectors). In **Security Testing**, we run Stage 1 replacement, Stage 2 replacement (`HASH_MISMATCH`, blocking both hierarchical inference and automatic binary fallback), missing artifact (`FILE_NOT_FOUND`), and unregistered version (`NOT_REGISTERED`) tests—then restore canonical models back to `UNVERIFIED / UNLOADED`.*
 >
-> *Finally, **Research Results** documents our full `175,341`-flow benchmark (`90.30%` Stage 1 accuracy, `51.43%` routed Macro F1, and the `Fuzzers` recall bottleneck at `14.83%`). Current limitations—including dataset-based input, local Ganache, and local unanchored SQLite audit storage (planned for Phase 7F)—are explicitly disclosed."*
+> *Finally, **Research Results** documents our full `175,341`-flow benchmark (`90.30%` Stage 1 accuracy, `51.43%` routed Macro F1, and the `Fuzzers` recall bottleneck at `14.83%`). Current limitations—including dataset-based input, local Ganache, and local unanchored SQLite audit storage (planned for Phase 7E)—are explicitly disclosed."*
 
 ---
 

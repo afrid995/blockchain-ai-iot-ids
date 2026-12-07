@@ -84,7 +84,7 @@ Consistent with decentralized systems literature (e.g., *BASIS Schema, Kaushik e
 - **Two-Stage Hierarchical ML Architecture (Phases 6–7B):**
   - Stage 1: Binary classifier (`iot-ids-rf:v1.0.0`) detecting normal vs. attack traffic.
   - Stage 2: Multi-class classifier (`iot-ids-attack-classifier:v1.0.0`) categorizing attacks into UNSW-NB15 attack types (Exploits, DoS, Generic, Fuzzers, Reconnaissance, etc.). Stage 2 is executed conditionally only if Stage 1 identifies malicious traffic. Explicit Stage 2 load/integrity failures are surfaced via `stage2_error` / `PARTIAL_LOAD` and block automatic binary-only fallback.
-- **Security Event Audit Logging (Phases 4, 7B & 7D.14):** Local append-oriented SQLite audit store (`backend/data/audit.db`) recording lifecycle and prediction events without persisting raw 42-feature network payloads. `GET /audit/summary` provides full-history Dashboard counts (`Operational Audit History`); operational audit records are **not** blockchain-anchored (planned for Phase 7F).
+- **Security Event Audit Logging (Phases 4, 7B & 7D.14):** Local append-oriented SQLite audit store (`backend/data/audit.db`) recording lifecycle and prediction events without persisting raw 42-feature network payloads. `GET /audit/summary` provides full-history Dashboard counts (`Operational Audit History`); operational audit records are **not** blockchain-anchored yet (planned for **Phase 7E**, renamed from Phase 7F).
 - **Security Testing Console (Phases 7B.5 & 7D.15):** Controlled security testing workspace exposing Stage 1 Model Replacement, Stage 2 Model Replacement, Missing Model Artifact (`FILE_NOT_FOUND`), Unregistered Version Rejection (`NOT_REGISTERED`), and Canonical Restoration (`UNVERIFIED / UNLOADED`) using isolated temporary artifacts without modifying canonical `.joblib` files.
 - **Explicit Verification & Load Lifecycle (Phases 7D.5–7D.14):** Decoupled two-step lifecycle requiring explicit pre-load verification followed by explicit loading, resetting to `UNVERIFIED / UNLOADED` on browser reloads. Frontend uses unified `deriveEngineReadiness()`, input/request/epoch invalidation guards (`App.jsx`), and single-operator shared backend state.
 - **Authentic Network Traffic Dataset Workbench (Phase 7D.8):** Direct browser access to the authentic UNSW-NB15 testing partition (`UNSW_NB15_testing-set.csv`, 175,341 records: 56,000 Benign, 119,341 Attack). Features paginated flow table, protocol/service/state pre-inference filtering, random authentic flow sampling, full 42-feature vector inspection, quarantined ground truth (revealed strictly post-inference), and transparent evaluation scope distinction.
@@ -526,13 +526,15 @@ python -m scripts.reproduce_research
 - `scripts/`: Core reproduction & Phase 6–7A experimental drivers (`reproduce_research.py`, `run_phase6a_experiments.py`, `run_phase6b_experiments.py`, `run_phase6c_synthesis.py`, `analyze_multiclass_feasibility.py`).
 - `experiments/`: Focused Phase 4, 7B, and 7D.16 experiments (`hierarchical_ids_evaluation.py`, `multiclass_attack_classifier.py`, `stage2_provenance_experiment.py`, `backend_latency_experiment.py`, `phase7d16_dataset_research_audit.py`, etc.).
 
-### Development Roadmap (Updated Phase 7D.17)
-1. **Phase 7D.17:** Project organization & workflow alignment.
-2. **Phase 7F (Next Core Milestone):** Blockchain-anchored tamper-evident auditing (`prev_hash` / `entry_hash` + on-chain root anchoring).
-3. **Phase 7E:** Advanced blockchain model authorization.
-4. **Phase 13A:** Proposed core security and performance evaluation.
-5. **Optional Practical Extensions:** Phases `8`–`12` (Simulated blocking, Live capture, Real-time features, Actual blocking, Advanced monitoring).
-6. **Phase 13B & Phase 14:** Extended evaluation (if live functionality is implemented) & final deployment.
+### Final Approved Development Roadmap (`7E -> 8 -> 9 -> 10 -> 11`)
+See [reports/final_project_scope_and_roadmap.md](reports/final_project_scope_and_roadmap.md) for the complete approved scope and exclusions.
+1. **Phase 7E (Current — Subphase 7E.2 Complete; Next: 7E.3):** Blockchain-Anchored Tamper-Evident Auditing *(renamed from Phase 7F; original advanced blockchain authorization Phase 7E permanently removed)*. Phase 7E.2 implemented canonical serialization and local SHA-256 hash chaining (Finding C **partially addressed**; manual-only `AuditAnchorRegistry.sol` blockchain anchoring pending Phase 7E.3–7E.4).
+2. **Phase 8:** Dataset-Based Intrusion Prevention Simulation (flow-level allow/reject simulation in a protected service delivery path using UNSW-NB15 records).
+3. **Phase 9:** Integrated System and Security Validation.
+4. **Phase 10:** Final Research and Performance Evaluation.
+5. **Phase 11:** Final Documentation and Project Delivery.
+
+*(Historical roadmaps referencing advanced model governance, live NIC capture, and OS firewall blocking are superseded.)*
 
 ### 3. Stale Backend Daemon Process
 - **Symptom:** Endpoints return HTTP 404 or outdated responses after code modifications.
@@ -565,4 +567,4 @@ python -m scripts.reproduce_research
 2. **Decoupled Per-Flow Latency:** Model verification occurs at deployment or system startup. Per-flow inference runs strictly off-chain with zero per-prediction blockchain read or write transactions.
 3. **Integrity vs. Accuracy:** A cryptographically verified model artifact proves solely that the binary has not been altered since on-chain registration. It does not certify absence of adversarial vulnerabilities, bias, or training set manipulation.
 4. **Advisory Security Guidance:** All mitigation recommendations produced by the security advisory engine are advisory suggestions for human network operators; the system intentionally avoids autonomous network reconfiguration or remediation.
-5. **Single-Operator Shared State & Local Audit Boundary:** Backend model authorization state is shared across browser tabs (single-operator local console), and operational audit logs are stored locally in SQLite (`backend/data/audit.db`) without blockchain anchoring (planned for Phase 7F).
+5. **Single-Operator Shared State & Local Audit Boundary:** Backend model authorization state is shared across browser tabs (single-operator local console), and operational audit logs are stored locally in SQLite (`backend/data/audit.db`) without blockchain anchoring (planned for **Phase 7E**).

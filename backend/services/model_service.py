@@ -137,11 +137,23 @@ class ModelService:
             target_id = self.model_id
             target_version = self.model_version
 
-        v_res = verification_service.verify(
-            model_path=target_path,
-            model_id=target_id,
-            version=target_version,
-        )
+        try:
+            v_res = verification_service.verify(
+                model_path=target_path,
+                model_id=target_id,
+                version=target_version,
+            )
+        except Exception:
+            with self._lock:
+                context_changed = (
+                    self._lifecycle_epoch != start_epoch
+                    or Path(self.model_path) != target_path
+                    or self.model_id != target_id
+                    or self.model_version != target_version
+                )
+                if not context_changed:
+                    self._invalidate_locked(new_status="UNVERIFIED", clear_result=False)
+            raise
 
         with self._lock:
             context_changed = (
@@ -385,10 +397,7 @@ class ModelService:
                     buffer.close()
                 artifact_bytes = None
 
-            # Publish loaded pipeline only after exact-byte digest validation & deserialization succeed
-            self.model_pipeline = loaded_pipeline
-            self.is_loaded = True
-
+            # Persist mandatory MODEL_LOAD audit event before publishing loaded pipeline
             if self.audit_service:
                 self.audit_service.log_event(
                     event_type="MODEL_LOAD",
@@ -404,6 +413,10 @@ class ModelService:
                         "message": "Model passed exact-byte verification gate and was securely loaded from memory snapshot.",
                     },
                 )
+
+            # Publish loaded pipeline only after exact-byte digest validation, deserialization & audit succeed
+            self.model_pipeline = loaded_pipeline
+            self.is_loaded = True
             return {
                 "status": "LOADED",
                 "verification_status": "VERIFIED",

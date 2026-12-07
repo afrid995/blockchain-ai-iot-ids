@@ -8,7 +8,7 @@
 ## 1. Guiding Principles (Minimal Rework)
 
 1. **Do not break the `280`-test baseline** (`161` backend + `119` frontend) or canonical SHA-256 hashes.
-2. **Do not delay Phase 7F** (*Tamper-Evident Auditing*, Finding C) with unnecessary cosmetic refactoring.
+2. **Do not delay Phase 7E** (*Tamper-Evident Auditing*, renamed from Phase 7F, Finding C) with unnecessary cosmetic refactoring.
 3. **Preserve 100% of historical research evidence** — archive into `reports/history/`, never delete.
 
 ---

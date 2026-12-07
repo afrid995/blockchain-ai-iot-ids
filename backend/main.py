@@ -39,7 +39,7 @@ from backend.schemas import (
     SecurityEventsListResponse,
     SecurityTestScenarioRequest,
 )
-from backend.services.audit_service import AuditService
+from backend.services.audit_service import AuditService, AuditWriteError
 from backend.services.dataset_service import DatasetService
 from backend.services.hierarchical_service import HierarchicalService
 from backend.services.model_service import ModelLoadError, ModelService
@@ -207,7 +207,7 @@ def create_app(
         allow_headers=["*"],
     )
 
-    # Global exception handler to prevent stack-trace leakage
+    # Global exception handler to prevent stack-trace leakage and recursive audit failures
     @app.exception_handler(Exception)
     async def generic_exception_handler(request: Request, exc: Exception):
         if isinstance(exc, HTTPException):
@@ -215,12 +215,20 @@ def create_app(
                 status_code=exc.status_code,
                 content={"detail": exc.detail},
             )
-        # Log system error in audit service
-        audit_service.log_event(
-            event_type="SYSTEM_ERROR",
-            status="ERROR",
-            details={"path": request.url.path, "error": str(exc)},
-        )
+        if isinstance(exc, AuditWriteError):
+            return JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content={"detail": str(exc), "error_code": exc.error_code},
+            )
+        # Log system error in audit service without creating recursive loops on audit failure
+        try:
+            audit_service.log_event(
+                event_type="SYSTEM_ERROR",
+                status="ERROR",
+                details={"path": request.url.path, "error": str(exc)},
+            )
+        except AuditWriteError:
+            pass
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={"detail": "An internal server error occurred. Transaction aborted."},
@@ -310,6 +318,8 @@ def create_app(
                         else status.HTTP_500_INTERNAL_SERVER_ERROR
                     )
                     raise HTTPException(status_code=http_code, detail=str(e))
+                except AuditWriteError:
+                    raise
                 except RuntimeError as e:
                     raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
@@ -328,6 +338,8 @@ def create_app(
                         else status.HTTP_500_INTERNAL_SERVER_ERROR
                     )
                     raise HTTPException(status_code=http_code, detail=str(e))
+                except AuditWriteError:
+                    raise
                 except RuntimeError as e:
                     raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
@@ -346,6 +358,8 @@ def create_app(
                         else status.HTTP_500_INTERNAL_SERVER_ERROR
                     )
                     raise HTTPException(status_code=http_code, detail=str(e))
+                except AuditWriteError:
+                    raise
                 except RuntimeError as e:
                     raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
@@ -360,6 +374,8 @@ def create_app(
                             "error_code": s2_err.error_code,
                             "message": f"Stage 2 loading failed fail-closed ({s2_err.error_code}). Hierarchical classification unavailable.",
                         }
+                    except AuditWriteError:
+                        raise
                     except Exception as s2_err:
                         partial_failure = True
                         stage2_model_service.apply_security_fault_state("SYSTEM_ERROR")
@@ -515,6 +531,8 @@ def create_app(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Feature value or structure error: {e}",
             )
+        except AuditWriteError:
+            raise
         except Exception as e:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -555,6 +573,8 @@ def create_app(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Feature value or structure error: {e}",
             )
+        except AuditWriteError:
+            raise
         except Exception as e:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

@@ -19,6 +19,7 @@ from __future__ import annotations
 import datetime
 import threading
 import time
+import uuid
 from typing import Any, Dict, List, Optional, Union
 
 import pandas as pd
@@ -214,18 +215,20 @@ class HierarchicalService:
 
         timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-        # 6. Record privacy-conscious security audit events (strictly NO raw features)
+        # 6. Record privacy-conscious security audit events atomically (strictly NO raw features)
         event_id = "unrecorded"
         if self.audit_service:
-            event = self.audit_service.log_event(
-                event_type="PREDICTION",
-                status="SUCCESS",
-                model_id=s1_model_id,
-                model_version=s1_model_version,
-                verification_status=composite_verif_status,
-                prediction=final_category,
-                inference_latency_ms=inference_latency_ms,
-                details={
+            pred_event_id = str(uuid.uuid4())
+            pred_item = {
+                "event_id": pred_event_id,
+                "event_type": "PREDICTION",
+                "status": "SUCCESS",
+                "model_id": s1_model_id,
+                "model_version": s1_model_version,
+                "verification_status": composite_verif_status,
+                "prediction": final_category,
+                "inference_latency_ms": inference_latency_ms,
+                "details": {
                     "pipeline": "hierarchical",
                     "stage1_prediction": s1_label,
                     "stage1_code": s1_code,
@@ -244,19 +247,16 @@ class HierarchicalService:
                     "automated_remediation_enabled": rec["automated_remediation_enabled"],
                     "per_flow_blockchain_queries": per_flow_blockchain_queries,
                 },
-            )
-            event_id = event["event_id"]
-
-            # Emit advisory recommendation audit log
-            self.audit_service.log_event(
-                event_type="ADVISORY_RECOMMENDATION",
-                status="SUCCESS",
-                model_id=s2_model_id if stage2_invoked else s1_model_id,
-                model_version=s2_model_version if stage2_invoked else s1_model_version,
-                verification_status=composite_verif_status,
-                prediction=final_category,
-                details={
-                    "prediction_event_id": event_id,
+            }
+            adv_item = {
+                "event_type": "ADVISORY_RECOMMENDATION",
+                "status": "SUCCESS",
+                "model_id": s2_model_id if stage2_invoked else s1_model_id,
+                "model_version": s2_model_version if stage2_invoked else s1_model_version,
+                "verification_status": composite_verif_status,
+                "prediction": final_category,
+                "details": {
+                    "prediction_event_id": pred_event_id,
                     "category": rec["category"],
                     "severity": rec["severity"],
                     "investigation_priority": rec["investigation_priority"],
@@ -268,7 +268,32 @@ class HierarchicalService:
                     "requires_human_approval": rec["requires_human_approval"],
                     "automated_remediation_enabled": rec["automated_remediation_enabled"],
                 },
-            )
+            }
+            if hasattr(self.audit_service, "log_events_batch"):
+                events = self.audit_service.log_events_batch([pred_item, adv_item])
+                event_id = events[0]["event_id"]
+            else:
+                event = self.audit_service.log_event(
+                    event_type=pred_item["event_type"],
+                    status=pred_item["status"],
+                    model_id=pred_item["model_id"],
+                    model_version=pred_item["model_version"],
+                    verification_status=pred_item["verification_status"],
+                    prediction=pred_item["prediction"],
+                    inference_latency_ms=pred_item["inference_latency_ms"],
+                    details=pred_item["details"],
+                )
+                event_id = event["event_id"]
+                adv_item["details"]["prediction_event_id"] = event_id
+                self.audit_service.log_event(
+                    event_type=adv_item["event_type"],
+                    status=adv_item["status"],
+                    model_id=adv_item["model_id"],
+                    model_version=adv_item["model_version"],
+                    verification_status=adv_item["verification_status"],
+                    prediction=adv_item["prediction"],
+                    details=adv_item["details"],
+                )
 
         # 7. Construct structured API response
         return {

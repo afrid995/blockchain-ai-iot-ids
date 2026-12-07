@@ -89,14 +89,20 @@
 - [Phase 7D.16 Screenshots](application_walkthrough/phase7d16/) — Previous 15-screenshot walkthrough archive.
 - [Phase 7D.12 Visual Evidence](phase7d12_ui_evidence/) — Historical before/after responsive captures.
 
-### 12. Future Development Roadmap
-1. **Phase 7D.17:** Project organization & workflow alignment (current phase).
-2. **Phase 7F (Next Core Milestone):** Blockchain-anchored tamper-evident auditing (`prev_hash` / `entry_hash` + on-chain root anchoring, resolving Finding C).
-3. **Phase 7E:** Advanced blockchain model authorization.
-4. **Phase 13A:** Proposed core security and performance evaluation.
-5. **Optional Practical Extensions:** Phases `8` (Simulated blocking), `9` (Live capture), `10` (Real-time features), `11` (Actual blocking), `12` (Advanced monitoring).
-6. **Phase 13B:** Proposed extended evaluation (if live functionality is implemented).
-7. **Phase 14:** Final documentation and deployment.
+### 12. Future Development Roadmap (`7E -> 8 -> 9 -> 10 -> 11`)
+See [final_project_scope_and_roadmap.md](final_project_scope_and_roadmap.md) for the final approved scope and permanent exclusions:
+1. **Phase 7E (Current — Subphase 7E.2 Complete; Next: 7E.3):** Blockchain-Anchored Tamper-Evident Auditing *(renamed from Phase 7F; original advanced model governance removed; Finding C **partially addressed** — blockchain anchoring pending Phase 7E.3–7E.4)*:
+   - [final_project_scope_and_roadmap.md](final_project_scope_and_roadmap.md) — Final approved scope, exclusions, and roadmap.
+   - [phase7e1_current_audit_architecture.md](phase7e1_current_audit_architecture.md) — Source-verified audit architecture, event inventory, and SQLite analysis.
+   - [phase7e1_audit_threat_model.md](phase7e1_audit_threat_model.md) — Threat model, trust assumptions, and security boundary.
+   - [phase7e1_tamper_evident_audit_design.md](phase7e1_tamper_evident_audit_design.md) — Canonical serialization, SHA-256 chain, SQLite migration, `AuditAnchorRegistry.sol`, anchoring, and verification design.
+   - [phase7e1_implementation_plan.md](phase7e1_implementation_plan.md) — Subphases `7E.2`–`7E.8` execution plan.
+   - [phase7e2_audit_hash_chain_report.md](phase7e2_audit_hash_chain_report.md) — Phase 7E.2 implementation report, fixed test vectors, and failure safety.
+   - [phase7e2_validation_report.md](phase7e2_validation_report.md) — Phase 7E.2 test reconciliation (`H01`–`H47`, `F01`–`F12`), DB isolation, and regression evidence.
+2. **Phase 8:** Dataset-Based Intrusion Prevention Simulation (flow-level allow/reject in a simulated protected service delivery path).
+3. **Phase 9:** Integrated System and Security Validation.
+4. **Phase 10:** Final Research and Performance Evaluation.
+5. **Phase 11:** Final Documentation and Project Delivery.
 
 ---
 

@@ -20,6 +20,7 @@ Verifies:
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -60,9 +61,21 @@ class TestDatasetService(unittest.TestCase):
             settings.STAGE2_ALGORITHM,
         )
 
-        cls.app = create_app(blockchain_client=cls.bc_client)
+        cls._tmp_dir = tempfile.TemporaryDirectory()
+        cls.audit_db_path = str(Path(cls._tmp_dir.name) / "test_dataset_audit.db")
+        cls.app = create_app(
+            blockchain_client=cls.bc_client,
+            audit_db_path=cls.audit_db_path,
+            auto_verify=False,
+        )
         cls.client = TestClient(cls.app)
         cls.dataset_service = DatasetService(settings.TESTING_DATASET_PATH)
+
+    @classmethod
+    def tearDownClass(cls):
+        """Clean up isolated temporary audit database directory."""
+        if hasattr(cls, "_tmp_dir") and cls._tmp_dir is not None:
+            cls._tmp_dir.cleanup()
 
     def test_01_dataset_file_and_sha256_integrity(self):
         """Invariant: Authentic UNSW_NB15_testing-set.csv exists and matches canonical SHA-256."""
