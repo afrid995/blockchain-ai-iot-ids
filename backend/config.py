@@ -82,6 +82,32 @@ class Settings:
         else:
             self.CONTRACT_ADDRESS = None
 
+        # Independent AuditAnchorRegistry configuration (Phase 7E.3)
+        self.AUDIT_ANCHOR_ARTIFACT_PATH = Path(
+            os.getenv(
+                "AUDIT_ANCHOR_ARTIFACT_PATH",
+                self.PROJECT_ROOT / "blockchain" / "artifacts" / "AuditAnchorRegistry.json",
+            )
+        )
+        self.AUDIT_ANCHOR_DEPLOYMENT_PATH = Path(
+            os.getenv(
+                "AUDIT_ANCHOR_DEPLOYMENT_PATH",
+                self.PROJECT_ROOT / "blockchain" / "deployment" / "audit_anchor_deployment.json",
+            )
+        )
+        env_audit_addr = os.getenv("AUDIT_ANCHOR_REGISTRY_ADDRESS")
+        if env_audit_addr:
+            self.AUDIT_ANCHOR_CONTRACT_ADDRESS: Optional[str] = env_audit_addr
+        elif self.AUDIT_ANCHOR_DEPLOYMENT_PATH.exists():
+            try:
+                with open(self.AUDIT_ANCHOR_DEPLOYMENT_PATH, "r", encoding="utf-8") as f:
+                    audit_dep = json.load(f)
+                    self.AUDIT_ANCHOR_CONTRACT_ADDRESS = audit_dep.get("contract_address")
+            except Exception:
+                self.AUDIT_ANCHOR_CONTRACT_ADDRESS = None
+        else:
+            self.AUDIT_ANCHOR_CONTRACT_ADDRESS = None
+
         # Audit storage configuration
         self.AUDIT_DB_PATH = Path(
             os.getenv("AUDIT_DB_PATH", self.PROJECT_ROOT / "backend" / "data" / "audit.db")

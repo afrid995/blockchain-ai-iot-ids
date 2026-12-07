@@ -34,6 +34,8 @@ Thumbs.db
 *.sqlite3
 backend/data/*.db
 backend/data/backups/
+blockchain/deployment/audit_anchor_deployment.json
+blockchain/deployment/audit_anchor_deployment.backup_*.json
 
 # Local environment configuration
 .env

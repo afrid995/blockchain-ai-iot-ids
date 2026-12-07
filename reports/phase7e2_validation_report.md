@@ -48,7 +48,7 @@ All `12` fault-injection & isolation scenarios (`F01`–`F12`) plus 2 extra edge
   - `data/raw/UNSW_NB15_training-set.csv`: `734fe6642edf758f7c94d7d9149426b49d202fe8e7bf0bef47392489c3c0a559`
   - `data/raw/UNSW_NB15_testing-set.csv`: `bec7dd5ec88dc2a0ccc7a07879d338395ed7421750f675fd0339e07dfe0648fa`
 - **Regression Suite:**
-  - Backend (`pytest -q`): **190 passed** (`0` failed; `176` prior + `14` tests in `tests/test_audit_failure_safety.py`).
+  - Backend (`pytest -q`): **190 passed** (`0` failed; `169` inherited + `7` H-series test functions in `tests/test_audit_hash_chain.py` + `14` fault-injection & edge-case tests in `tests/test_audit_failure_safety.py`).
   - Frontend (`npm --prefix frontend test -- --run`): **125 passed across 9 test files** (`0` failed).
   - Total: **315 passed**.
-  - Production Build (`npm --prefix frontend run build`): **PASS** (`vite v6.4.5`, 42 modules transformed in `827ms`).
+  - Production Build (`npm --prefix frontend run build`): **PASS** (`vite v6.4.5`, 42 modules transformed in `790ms`).

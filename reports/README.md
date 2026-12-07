@@ -99,6 +99,8 @@ See [final_project_scope_and_roadmap.md](final_project_scope_and_roadmap.md) for
    - [phase7e1_implementation_plan.md](phase7e1_implementation_plan.md) — Subphases `7E.2`–`7E.8` execution plan.
    - [phase7e2_audit_hash_chain_report.md](phase7e2_audit_hash_chain_report.md) — Phase 7E.2 implementation report, fixed test vectors, and failure safety.
    - [phase7e2_validation_report.md](phase7e2_validation_report.md) — Phase 7E.2 test reconciliation (`H01`–`H47`, `F01`–`F12`), DB isolation, and regression evidence.
+   - [phase7e3_audit_anchor_contract_report.md](phase7e3_audit_anchor_contract_report.md) — Phase 7E.3 `AuditAnchorRegistry.sol`, deployment safety, and `AuditAnchorClient` architecture.
+   - [phase7e3_validation_report.md](phase7e3_validation_report.md) — Phase 7E.3 contract (`C01`–`C30`), client (`B01`–`B23`), E2E, gas, and regression validation.
 2. **Phase 8:** Dataset-Based Intrusion Prevention Simulation (flow-level allow/reject in a simulated protected service delivery path).
 3. **Phase 9:** Integrated System and Security Validation.
 4. **Phase 10:** Final Research and Performance Evaluation.

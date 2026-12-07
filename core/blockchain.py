@@ -17,6 +17,13 @@ from web3 import EthereumTesterProvider, Web3
 from web3.exceptions import ContractLogicError, Web3Exception
 
 from core.hashing import calculate_sha256, is_valid_sha256
+from core.audit_anchor_client import (
+    AuditAnchorClient,
+    AuditAnchorError,
+    DEFAULT_AUDIT_ANCHOR_ARTIFACT_PATH,
+    DEFAULT_AUDIT_ANCHOR_DEPLOYMENT_PATH,
+    chain_head_hex_to_bytes32,
+)
 
 DEFAULT_RPC_URL = "http://127.0.0.1:8545"
 DEFAULT_ARTIFACT_PATH = "blockchain/artifacts/ModelRegistry.json"
