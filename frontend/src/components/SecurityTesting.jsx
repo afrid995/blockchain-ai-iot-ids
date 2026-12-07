@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { api } from '../api/client';
 import { Icon } from './Icon';
 
-export function SecurityTesting({ onModelStatusRefresh, onAuthorizationInvalidate }) {
+export function SecurityTesting({ onModelStatusRefresh, onAuthorizationInvalidate, onNavigate }) {
   const [isRunningTest, setIsRunningTest] = useState(false);
   const [activeScenarioKey, setActiveScenarioKey] = useState(null);
   const [testResult, setTestResult] = useState(null);
@@ -135,11 +135,12 @@ export function SecurityTesting({ onModelStatusRefresh, onAuthorizationInvalidat
         </div>
       )}
 
-      <div className="console-grid-2col">
-        {/* Left: Test Execution Controls */}
-        <div className="console-card">
+      {/* 3. Negative Security Scenarios & 4. Execution Telemetry */}
+      <div className="console-grid-2col" style={{ marginBottom: '1.25rem' }}>
+        {/* Left: Negative Security Scenarios (4 Controls) */}
+        <div className="console-card" data-testid="negative-scenarios-section">
           <div className="card-header">
-            <h3 className="card-title">Verification Scenarios</h3>
+            <h3 className="card-title">Negative Security Scenarios</h3>
             <span className="badge badge-secondary">Fail-Closed Gate</span>
           </div>
 
@@ -219,32 +220,10 @@ export function SecurityTesting({ onModelStatusRefresh, onAuthorizationInvalidat
                 <span>{activeScenarioKey === 'unregistered_version' ? 'Querying...' : 'Test Unregistered (v9.9.9)'}</span>
               </button>
             </div>
-
-            <div
-              className="test-action-item"
-              style={{ marginTop: '0.75rem', borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}
-            >
-              <div>
-                <strong>5. Restore Canonical Models</strong>
-                <p className="text-secondary font-xs">
-                  Target: Both Stage 1 &amp; Stage 2. Resets both models to <code>UNVERIFIED / UNLOADED</code> (requires fresh verification &amp; load).
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn btn-success"
-                onClick={handleRestoreModel}
-                disabled={isRunningTest}
-                data-testid="restore-model-btn"
-              >
-                <Icon name="refresh" size={15} />
-                <span>{activeScenarioKey === 'canonical_restore' ? 'Restoring...' : 'Restore Canonical Model'}</span>
-              </button>
-            </div>
           </div>
         </div>
 
-        {/* Right: Execution Telemetry */}
+        {/* Right: 4. Execution Telemetry */}
         <div className="console-card" data-testid="security-test-results">
           <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h3 className="card-title">Execution Telemetry</h3>
@@ -264,7 +243,7 @@ export function SecurityTesting({ onModelStatusRefresh, onAuthorizationInvalidat
               <Icon name="flask" size={24} style={{ color: 'var(--text-muted)', marginBottom: '0.5rem' }} />
               <div style={{ fontWeight: 500 }}>No Security Test Executed</div>
               <p className="text-secondary font-xs" style={{ marginTop: '0.25rem' }}>
-                Run a scenario to inspect verification outcomes, loading blocks, and expected gate policy.
+                Run a negative scenario to inspect verification evidence, loading gate enforcement, and expected policy.
               </p>
             </div>
           ) : isUnexpectedOutcome ? (
@@ -273,7 +252,7 @@ export function SecurityTesting({ onModelStatusRefresh, onAuthorizationInvalidat
               Scenario <code>{testResult.scenario}</code> expected <code>{expectedNegativeStatus}</code> (<code>verified=false</code>),
               but observed <code>{testResult.status}</code> (<code>verified={String(testResult.verified)}</code>).
               <div className="font-xs" style={{ marginTop: '0.4rem' }}>
-                Do not treat this result as a passed negative security test. Run <strong>Restore Canonical Model</strong> and inspect backend logs.
+                Do not treat this result as a passed negative security test. Use <strong>Canonical Recovery</strong> below and inspect backend logs.
               </div>
             </div>
           ) : isExpectedNegativeOutcome ? (
@@ -329,36 +308,87 @@ export function SecurityTesting({ onModelStatusRefresh, onAuthorizationInvalidat
                 <div><strong>Observed Verification:</strong> <span className="font-mono text-danger" data-testid="scenario-observed-status">{testResult.status}</span></div>
                 <div><strong>Loading Gate Enforcement:</strong> <span className="text-danger">{testResult.action_taken || 'MODEL_LOAD_BLOCKED'} (Blocked / Unloaded)</span></div>
                 <div><strong>Expected Policy Behavior:</strong> <span className="text-danger" data-testid="scenario-expected-policy">{getExpectedInferencePolicy()}</span></div>
-                <div><strong>Inference Probe Status:</strong> <span>Not executed by this button (use Intrusion Detection to probe live HTTP 503).</span></div>
-                <div><strong>Required Recovery:</strong> <span>Run <strong>Restore Canonical Model</strong>, then re-verify &amp; load in Security Solution.</span></div>
+                <div><strong>Inference Probe Status:</strong> <span>Not executed by this button (use Intrusion Detection or API probe to observe HTTP 503).</span></div>
+                <div><strong>Required Recovery:</strong> <span>Use <strong>Canonical Recovery</strong> below, then re-verify &amp; load in Security Solution.</span></div>
               </div>
 
               <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 {testResult.message}
               </div>
             </div>
-          ) : isRestoredVerified ? (
-            <div className="alert-box success" data-testid="restored-banner">
-              <strong>CANONICAL MODEL RESTORED &amp; VERIFIED:</strong>
-              <div className="break-all" style={{ marginTop: '0.25rem' }}>
-                Canonical digest verified on-chain: <code>{testResult.canonical_hash}</code>
-              </div>
-              <div className="font-mono font-xs text-success" style={{ marginTop: '0.5rem' }}>
-                MODEL LOADED | INFERENCE AVAILABLE
+          ) : (
+            <div className="empty-state-box" style={{ padding: '1.5rem' }}>
+              <div className="font-xs text-secondary">
+                Last execution: <strong>{testResult.scenario || 'Canonical Recovery'}</strong> — see Canonical Recovery status below.
               </div>
             </div>
-          ) : isRestoredUnverified ? (
-            <div className="alert-box warning" data-testid="restored-banner">
-              <strong>Canonical Artifacts Restored (Re-Verification Required):</strong>
-              <div className="break-all" style={{ marginTop: '0.25rem' }}>
-                Stage 1 Canonical SHA-256: <code>{testResult.canonical_hash}</code>
-              </div>
-              <div className="font-mono font-xs" style={{ marginTop: '0.5rem' }}>
-                Stage 1 &amp; Stage 2 Status: UNVERIFIED | Memory: UNLOADED (Verify and load both models to resume hierarchical inference)
-              </div>
-            </div>
-          ) : null}
+          )}
         </div>
+      </div>
+
+      {/* 5. Canonical Recovery (Always Accessible After Telemetry) */}
+      <div className="console-card" data-testid="canonical-recovery-section">
+        <div className="card-header">
+          <h3 className="card-title">Canonical Recovery</h3>
+          <span className="badge badge-secondary">Reset &amp; Re-Verify</span>
+        </div>
+
+        <div className="test-action-item" style={{ marginBottom: (isRestoredVerified || isRestoredUnverified) ? '1rem' : 0 }}>
+          <div>
+            <strong>Restore Canonical Models</strong>
+            <p className="text-secondary font-xs">
+              Target: Both Stage 1 &amp; Stage 2. Confirms canonical disk digests and resets both models to{' '}
+              <code>UNVERIFIED / UNLOADED</code> so fresh verification and loading can follow.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-success"
+              onClick={handleRestoreModel}
+              disabled={isRunningTest}
+              data-testid="restore-model-btn"
+            >
+              <Icon name="refresh" size={15} />
+              <span>{activeScenarioKey === 'canonical_restore' ? 'Restoring...' : 'Restore Canonical Model'}</span>
+            </button>
+            {onNavigate && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => onNavigate('solution')}
+                data-testid="recovery-return-solution-btn"
+              >
+                <Icon name="target" size={15} />
+                <span>Return to Security Solution</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {isRestoredVerified && (
+          <div className="alert-box success" data-testid="restored-banner">
+            <strong>CANONICAL MODEL RESTORED &amp; VERIFIED:</strong>
+            <div className="break-all" style={{ marginTop: '0.25rem' }}>
+              Canonical digest verified on-chain: <code>{testResult.canonical_hash}</code>
+            </div>
+            <div className="font-mono font-xs text-success" style={{ marginTop: '0.5rem' }}>
+              MODEL LOADED | INFERENCE AVAILABLE
+            </div>
+          </div>
+        )}
+
+        {isRestoredUnverified && (
+          <div className="alert-box warning" data-testid="restored-banner">
+            <strong>Canonical Artifacts Restored (Re-Verification Required):</strong>
+            <div className="break-all" style={{ marginTop: '0.25rem' }}>
+              Stage 1 Canonical SHA-256: <code>{testResult.canonical_hash}</code>
+            </div>
+            <div className="font-mono font-xs" style={{ marginTop: '0.5rem' }}>
+              Stage 1 &amp; Stage 2 Status: UNVERIFIED | Memory: UNLOADED (Return to Security Solution to verify and load both models)
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

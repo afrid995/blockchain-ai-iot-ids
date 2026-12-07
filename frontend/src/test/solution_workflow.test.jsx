@@ -618,9 +618,9 @@ describe('Phase 7D.4 Deduplicated Frontend Architecture & Solution Workflow Test
     });
 
     const rrPage = screen.getByTestId('research-results-page');
-    expect(within(rrPage).getByText(/Stage 1: Binary IDS/i)).toBeInTheDocument();
-    expect(within(rrPage).getByText(/90.30% Accuracy/i)).toBeInTheDocument();
-    expect(within(rrPage).getByText(/92.41%/i)).toBeInTheDocument();
+    expect(within(rrPage).getByText(/2\. Stage 1: Binary Detection Performance/i)).toBeInTheDocument();
+    expect(within(rrPage).getAllByText(/90\.30%/i).length).toBeGreaterThanOrEqual(1);
+    expect(within(rrPage).getByText(/92\.41%/i)).toBeInTheDocument();
   });
 
   // =========================================================================
@@ -823,9 +823,9 @@ describe('Phase 7D.4 Deduplicated Frontend Architecture & Solution Workflow Test
       />
     );
 
-    expect(screen.getByTestId('solution-tamper-detected-alert')).toBeInTheDocument();
-    expect(screen.getByText(/Hash Mismatch Detected/i)).toBeInTheDocument();
-    expect(screen.getByText(/MODEL LOAD: BLOCKED \| INFERENCE: LOCKED/i)).toBeInTheDocument();
+    expect(screen.getByTestId('solution-fail-closed-alert')).toBeInTheDocument();
+    expect(screen.getByTestId('solution-decision-panel')).toHaveTextContent(/HASH_MISMATCH — MODEL LOAD BLOCKED \(FAIL-CLOSED\)/i);
+    expect(screen.getByTestId('solution-load-btn')).toBeDisabled();
   });
 
   // =========================================================================
@@ -883,12 +883,11 @@ describe('Phase 7D.4 Deduplicated Frontend Architecture & Solution Workflow Test
     );
 
     const tracker = screen.getByTestId('pipeline-tracker');
-    expect(within(tracker).getByText(/\[1\] MODEL PROVENANCE/i)).toBeInTheDocument();
-    expect(within(tracker).getByText(/● UNVERIFIED/i)).toBeInTheDocument();
-    expect(within(tracker).getByText(/LOCKED — VERIFY MODEL FIRST/i)).toBeInTheDocument();
-    expect(within(tracker).getByText(/AWAITING MODEL AUTHORIZATION/i)).toBeInTheDocument();
-    expect(within(tracker).getByText(/NOT AVAILABLE/i)).toBeInTheDocument();
-    expect(within(tracker).getByText(/0 PER-FLOW EVM QUERIES/i)).toBeInTheDocument();
+    expect(within(tracker).getByText(/Inference Pipeline Readiness/i)).toBeInTheDocument();
+    expect(within(tracker).getByTestId('pipeline-stage1-readiness')).toHaveTextContent(/UNVERIFIED \(UNLOADED\)/i);
+    expect(within(tracker).getByTestId('pipeline-stage2-readiness')).toHaveTextContent(/UNVERIFIED \(UNLOADED\)/i);
+    expect(within(tracker).getByTestId('pipeline-permitted-mode')).toHaveTextContent(/LOCKED \(Verify & Load Stage 1\)/i);
+    expect(within(tracker).getByText(/0 Per-Flow EVM Queries/i)).toBeInTheDocument();
   });
 
   it('30. LOAD MODEL button is disabled before verification', () => {

@@ -3,9 +3,9 @@ import { Icon } from './Icon';
 
 export const CONSOLE_TABS = [
   { id: 'solution', label: 'Security Solution', icon: 'target' },
-  { id: 'dashboard', label: 'Dashboard', icon: 'activity' },
-  { id: 'detection', label: 'Intrusion Detection', icon: 'zap' },
   { id: 'model-security', label: 'Model Security', icon: 'shield' },
+  { id: 'detection', label: 'Intrusion Detection', icon: 'zap' },
+  { id: 'dashboard', label: 'Dashboard', icon: 'activity' },
   { id: 'security-testing', label: 'Security Testing', icon: 'flask' },
   { id: 'audit', label: 'Audit Log', icon: 'fileText' },
   { id: 'research-results', label: 'Research Results', icon: 'barChart' },

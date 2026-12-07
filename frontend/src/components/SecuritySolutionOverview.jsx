@@ -164,8 +164,25 @@ export function SecuritySolutionOverview({
     },
   ];
 
+  const stage1Ready = Boolean(isModelLoaded && modelStatus?.verification_status === 'VERIFIED');
+  const stage2Ready = Boolean(stage2Status?.is_loaded && stage2Status?.verification_status === 'VERIFIED');
+  const stage2Faulted = Boolean(
+    stage2Status?.verification_status &&
+      ['HASH_MISMATCH', 'NOT_REGISTERED', 'BLOCKCHAIN_UNAVAILABLE', 'FILE_NOT_FOUND', 'SYSTEM_ERROR'].includes(
+        stage2Status.verification_status
+      )
+  );
+  const permittedInferenceMode = !stage1Ready
+    ? 'LOCKED (Verify & Load Stage 1)'
+    : stage2Faulted
+    ? 'LOCKED / STAGE 2 FAULT (Hierarchical Blocked; Binary Fallback Blocked)'
+    : stage2Ready
+    ? 'HIERARCHICAL READY (Stage 1 + Stage 2)'
+    : 'BINARY READY (Stage 1 Only)';
+
   return (
     <div className="security-solution-overview" data-testid="solution-overview-page">
+      {/* 1. Workspace Title & Security Status */}
       <div className="console-section-header">
         <div>
           <h2 className="console-title">Security Solution &amp; Provenance Gate</h2>
@@ -173,9 +190,10 @@ export function SecuritySolutionOverview({
             Pre-load SHA-256 verification against <code>ModelRegistry.sol</code> with off-chain ML inference.
           </p>
         </div>
-        <span className="badge badge-secondary">Scope: Artifact Integrity</span>
+        <span className="badge badge-secondary">Scope: Model Authorization</span>
       </div>
 
+      {/* 2. Fail-Closed or Verification Error Alerts */}
       {isFailClosed && (
         <div className="alert-box danger" style={{ marginBottom: '1.25rem' }} data-testid="solution-fail-closed-alert">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -194,50 +212,12 @@ export function SecuritySolutionOverview({
         </div>
       )}
 
-      {/* Pipeline Posture Bar */}
-      <div className="console-card" style={{ marginBottom: '1.25rem', padding: '1rem' }} data-testid="pipeline-tracker">
-        <div className="pipeline-steps-grid">
-          <div className={`pipeline-step-box ${isVerified && isModelLoaded ? 'step-active' : 'step-locked'}`}>
-            <span className="font-xs text-muted">[1] MODEL PROVENANCE</span>
-            <strong style={{ color: isVerified && isModelLoaded ? 'var(--success)' : isVerified ? 'var(--warning)' : 'var(--danger)' }}>
-              {isVerified && isModelLoaded ? 'LOADED & ACTIVE' : isVerified ? 'VERIFIED (UNLOADED)' : '● UNVERIFIED'}
-            </strong>
-          </div>
-          <div className={`pipeline-step-box ${isModelLoaded ? 'step-active' : ''}`}>
-            <span className="font-xs text-muted">[2] INTRUSION DETECTION</span>
-            <strong style={{ color: isModelLoaded ? 'var(--accent-blue)' : 'var(--text-secondary)' }}>
-              {isModelLoaded ? 'READY IN WORKBENCH' : 'LOCKED — VERIFY MODEL FIRST'}
-            </strong>
-          </div>
-          <div className={`pipeline-step-box ${predictionResult ? 'step-active' : ''}`}>
-            <span className="font-xs text-muted">[3] LATEST INFERENCE</span>
-            <strong>
-              {predictionResult
-                ? (predictionResult.stage1_prediction || predictionResult.prediction)
-                : (isModelLoaded ? 'NO RUN YET' : 'AWAITING MODEL AUTHORIZATION')}
-            </strong>
-          </div>
-          <div className={`pipeline-step-box ${predictionResult?.advisory_recommendation ? 'step-active' : ''}`}>
-            <span className="font-xs text-muted">[4] OPERATOR ADVISORY</span>
-            <strong>
-              {predictionResult?.advisory_recommendation
-                ? `${predictionResult.advisory_recommendation.investigation_priority} PRIORITY`
-                : (isModelLoaded ? 'ADVISORY READY' : 'NOT AVAILABLE')}
-            </strong>
-          </div>
-          <div className="pipeline-step-box step-active">
-            <span className="font-xs text-muted">[5] OPERATIONAL AUDIT</span>
-            <strong style={{ color: 'var(--success)' }}>0 PER-FLOW EVM QUERIES</strong>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Grid */}
+      {/* Main Grid: Model Authorization & Authorization Evidence -> Lifecycle & Readiness */}
       <div className="console-grid-2col">
-        {/* Left: Model Trust & Provenance Gate */}
+        {/* Left: 3. Model Authorization & 4. Authorization Evidence */}
         <div className="console-card" data-testid="solution-model-trust-card">
           <div className="card-header">
-            <h3 className="card-title">Model Trust &amp; Verification</h3>
+            <h3 className="card-title">Model Authorization</h3>
             <span
               className={`badge ${isTargetVerified ? 'badge-verified' : isMismatch ? 'badge-mismatch' : 'badge-unverified'}`}
               data-testid="solution-model-trust-badge"
@@ -269,7 +249,7 @@ export function SecuritySolutionOverview({
 
           <div className="flow-spec-card" style={{ marginBottom: '1rem' }}>
             <div className="flow-spec-header">
-              <span>Artifact Metadata</span>
+              <span>Artifact Information</span>
               <span className="font-mono font-xs text-secondary">{modelId}:{modelVersion}</span>
             </div>
             <div className="flow-spec-grid">
@@ -332,7 +312,7 @@ export function SecuritySolutionOverview({
             </button>
           </div>
 
-          {/* Decision Panel */}
+          {/* 4. Authorization Evidence */}
           <div
             className={`decision-panel ${isTargetVerified ? 'verified' : isMismatch ? 'mismatch' : isNotRegistered ? 'not-registered' : isBlockchainUnavailable ? 'blocked' : 'unverified'}`}
             data-testid="solution-decision-panel"
@@ -380,18 +360,29 @@ export function SecuritySolutionOverview({
             </div>
           </div>
 
-          {/* Cryptographic Evidence */}
+          {/* Concise Digest Evidence + Shortcut to Model Security */}
           <div className="evidence-panel" style={{ marginTop: '1rem' }} data-testid="solution-crypto-panel">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <strong style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>SHA-256 Digest Comparison</strong>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm font-xs"
-                onClick={() => setShowCryptoFullHashes(!showCryptoFullHashes)}
-                data-testid="crypto-toggle-hash-btn"
-              >
-                {showCryptoFullHashes ? 'Short Form' : 'Full 64-Hex'}
-              </button>
+              <strong style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Authorization Digest Status</strong>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm font-xs"
+                  onClick={() => setShowCryptoFullHashes(!showCryptoFullHashes)}
+                  data-testid="crypto-toggle-hash-btn"
+                >
+                  {showCryptoFullHashes ? 'Short Form' : 'Full 64-Hex'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm font-xs"
+                  onClick={() => onNavigate && onNavigate('model-security', selectedStage)}
+                  data-testid="solution-inspect-model-security-btn"
+                >
+                  <Icon name="shield" size={12} />
+                  <span>Full Evidence in Model Security</span>
+                </button>
+              </div>
             </div>
 
             <div className="crypto-hash-block">
@@ -432,12 +423,16 @@ export function SecuritySolutionOverview({
               </div>
             </div>
           </div>
+        </div>
 
-          {/* 7-Stage Gate Lifecycle */}
-          <div className="evidence-panel" style={{ marginTop: '1rem' }} data-testid="solution-lifecycle-tracker">
-            <strong style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '0.5rem' }}>
-              7-Stage Gate Lifecycle
-            </strong>
+        {/* Right: 5. Secure Model Lifecycle, 6. Inference Pipeline Readiness & 7. Workspace Shortcuts */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          {/* 5. 7-Stage Gate Lifecycle */}
+          <div className="console-card" data-testid="solution-lifecycle-tracker">
+            <div className="card-header">
+              <h3 className="card-title">Secure Model Lifecycle</h3>
+              <span className="badge badge-secondary">7-Stage Gate</span>
+            </div>
 
             <div className="lifecycle-steps-grid">
               <div className="lifecycle-step-card">
@@ -478,16 +473,50 @@ export function SecuritySolutionOverview({
               </div>
               <div className="lifecycle-step-card">
                 <span className="font-xs text-muted">7. IDS State</span>
-                <span className={`lifecycle-pill ${isTargetVerified && isModelLoaded ? 'passed' : isMismatch || isNotRegistered || isBlockchainUnavailable ? 'blocked' : 'pending'}`}>
-                  {isTargetVerified && isModelLoaded ? 'Ready' : isMismatch || isNotRegistered || isBlockchainUnavailable ? 'Locked' : 'Unloaded'}
+                <span className={`lifecycle-pill ${isTargetVerified && isTargetLoaded ? 'passed' : isMismatch || isNotRegistered || isBlockchainUnavailable ? 'blocked' : 'pending'}`}>
+                  {isTargetVerified && isTargetLoaded ? 'Ready' : isMismatch || isNotRegistered || isBlockchainUnavailable ? 'Locked' : 'Unloaded'}
                 </span>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Right: Workspace Quick Links & Tamper Alert */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          {/* 6. Inference Pipeline Readiness */}
+          <div className="console-card" data-testid="pipeline-tracker">
+            <div className="card-header">
+              <h3 className="card-title">Inference Pipeline Readiness</h3>
+              <span className="badge badge-secondary">0 Per-Flow EVM Queries</span>
+            </div>
+            <div className="security-state-box">
+              <div className="security-state-row">
+                <span className="state-label">Stage 1 Readiness</span>
+                <strong style={{ color: stage1Ready ? 'var(--success)' : 'var(--warning)' }} data-testid="pipeline-stage1-readiness">
+                  {stage1Ready ? 'VERIFIED & LOADED' : `${modelStatus?.verification_status || 'UNVERIFIED'} (${isModelLoaded ? 'LOADED' : 'UNLOADED'})`}
+                </strong>
+              </div>
+              <div className="security-state-row">
+                <span className="state-label">Stage 2 Readiness</span>
+                <strong style={{ color: stage2Ready ? 'var(--success)' : stage2Faulted ? 'var(--danger)' : 'var(--warning)' }} data-testid="pipeline-stage2-readiness">
+                  {stage2Ready ? 'VERIFIED & LOADED' : `${stage2Status?.verification_status || 'UNVERIFIED'} (${stage2Status?.is_loaded ? 'LOADED' : 'UNLOADED'})`}
+                </strong>
+              </div>
+              <div className="security-state-row">
+                <span className="state-label">Permitted Inference Mode</span>
+                <strong style={{ color: stage1Ready && !stage2Faulted ? 'var(--accent-blue)' : 'var(--danger)' }} data-testid="pipeline-permitted-mode">
+                  {permittedInferenceMode}
+                </strong>
+              </div>
+              <div className="security-state-row">
+                <span className="state-label">Latest Inference / Advisory</span>
+                <span className="font-xs text-secondary">
+                  {predictionResult
+                    ? `${predictionResult.stage1_prediction || predictionResult.prediction} (${predictionResult.advisory_recommendation?.investigation_priority || 'Low'} Priority) — see Intrusion Detection`
+                    : 'Run & inspect flows in Intrusion Detection'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* 7. Workspace Shortcuts */}
           <div className="console-card" data-testid="solution-security-state-panel">
             <div className="card-header">
               <h3 className="card-title">Workspace Shortcuts</h3>
@@ -500,7 +529,7 @@ export function SecuritySolutionOverview({
                   key={route.id}
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => onNavigate && onNavigate(route.id)}
+                  onClick={() => onNavigate && onNavigate(route.id, route.id === 'model-security' ? selectedStage : null)}
                   data-testid={route.testId}
                   title={route.meta}
                 >
@@ -510,33 +539,6 @@ export function SecuritySolutionOverview({
               ))}
             </div>
           </div>
-
-          {(verificationStatus === 'HASH_MISMATCH' ||
-            activeVerify?.status === 'HASH_MISMATCH' ||
-            activeStatus?.verification_status === 'HASH_MISMATCH') && (
-            <div className="console-card alert-box danger" data-testid="solution-tamper-detected-alert">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                <Icon name="alertTriangle" size={16} />
-                <h4 style={{ margin: 0, color: 'var(--danger)' }}>Hash Mismatch Detected</h4>
-              </div>
-              <p className="font-xs" style={{ margin: '0 0 0.75rem 0' }}>
-                Observed artifact digest differs from <code>ModelRegistry.sol</code>. Loading is blocked fail-closed.
-              </p>
-              <div className="spec-item">
-                <span className="spec-label">Enforcement</span>
-                <span className="spec-val font-mono font-xs text-danger">MODEL LOAD: BLOCKED | INFERENCE: LOCKED</span>
-              </div>
-              <div style={{ marginTop: '0.75rem' }}>
-                <button
-                  type="button"
-                  className="btn btn-warning btn-sm"
-                  onClick={() => onNavigate && onNavigate('security-testing')}
-                >
-                  Open Security Testing
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

@@ -252,11 +252,8 @@ describe('Phase 5A Frontend React Dashboard Tests', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('analytics-section')).toBeInTheDocument();
-      expect(screen.getByTestId('metric-predictions')).toHaveTextContent('2');
-      expect(screen.getByTestId('metric-attacks')).toHaveTextContent('1');
-      expect(screen.getByTestId('metric-benign')).toHaveTextContent('1');
-      expect(screen.getByTestId('metric-verifications')).toHaveTextContent('1');
       expect(screen.getByTestId('metric-latency')).toHaveTextContent(/30.3 ms/);
+      expect(screen.getByTestId('metric-analytics-scope')).toHaveTextContent('3');
       expect(screen.getByTestId('prediction-chart')).toBeInTheDocument();
       expect(screen.getByTestId('verification-chart')).toBeInTheDocument();
       expect(screen.getByTestId('latency-chart')).toBeInTheDocument();

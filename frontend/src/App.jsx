@@ -14,6 +14,14 @@ import { AlertBanner } from './components/AlertBanner';
 export function App() {
   // Navigation state (Default is Security Solution for coherent end-to-end demonstration)
   const [activeTab, setActiveTab] = useState('solution');
+  const [modelSecurityStage, setModelSecurityStage] = useState('stage1');
+
+  const handleNavigate = useCallback((tabId, stageTarget = null) => {
+    if (stageTarget === 'stage1' || stageTarget === 'stage2') {
+      setModelSecurityStage(stageTarget);
+    }
+    setActiveTab(tabId);
+  }, []);
 
   // System states
   const [health, setHealth] = useState(null);
@@ -437,7 +445,7 @@ export function App() {
             predictionError={predictionError}
             auditEvents={auditEvents}
             onRefreshStatus={loadAll}
-            onNavigate={setActiveTab}
+            onNavigate={handleNavigate}
           />
         </div>
 
@@ -491,6 +499,7 @@ export function App() {
             onLoadModel={handleLoadModel}
             isModelLoaded={isModelLoaded}
             verificationError={verificationError}
+            initialStage={modelSecurityStage}
           />
         </div>
 
@@ -499,6 +508,7 @@ export function App() {
           <SecurityTesting
             onModelStatusRefresh={loadAll}
             onAuthorizationInvalidate={handleInvalidateAuthorization}
+            onNavigate={handleNavigate}
           />
         </div>
 

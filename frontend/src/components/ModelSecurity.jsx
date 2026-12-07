@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Icon } from './Icon';
 
 export function ModelSecurity({
@@ -10,10 +10,17 @@ export function ModelSecurity({
   onLoadModel,
   isModelLoaded,
   verificationError,
+  initialStage = 'stage1',
 }) {
   const [showFullHashes, setShowFullHashes] = useState(false);
-  const [selectedTarget, setSelectedTarget] = useState('stage1');
+  const [selectedTarget, setSelectedTarget] = useState(initialStage || 'stage1');
   const [copiedField, setCopiedField] = useState(null);
+
+  useEffect(() => {
+    if (initialStage === 'stage1' || initialStage === 'stage2') {
+      setSelectedTarget(initialStage);
+    }
+  }, [initialStage]);
 
   const isStage1 = selectedTarget === 'stage1';
   const activeStatus = isStage1 ? modelStatus : stage2Status;
@@ -180,6 +187,18 @@ export function ModelSecurity({
             <div className="provenance-metric provenance-metric-full">
               <span className="metric-label">Registration Timestamp</span>
               <span className="metric-value font-mono font-xs text-secondary">{formattedDate}</span>
+            </div>
+            <div className="provenance-metric provenance-metric-full">
+              <span className="metric-label">Registration Status</span>
+              <span className="metric-value font-mono font-xs" data-testid="registration-status">
+                {vStatus === 'NOT_REGISTERED'
+                  ? 'NOT_REGISTERED'
+                  : vStatus === 'BLOCKCHAIN_UNAVAILABLE'
+                  ? 'BLOCKCHAIN_UNAVAILABLE'
+                  : registeredSha || registeredAt
+                  ? 'REGISTERED (ModelRegistry.sol)'
+                  : 'Awaiting Verification Check'}
+              </span>
             </div>
           </div>
 

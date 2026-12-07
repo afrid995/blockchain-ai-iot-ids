@@ -88,8 +88,9 @@ Consistent with decentralized systems literature (e.g., *BASIS Schema, Kaushik e
 - **Security Testing Console (Phases 7B.5 & 7D.15):** Controlled security testing workspace exposing Stage 1 Model Replacement, Stage 2 Model Replacement, Missing Model Artifact (`FILE_NOT_FOUND`), Unregistered Version Rejection (`NOT_REGISTERED`), and Canonical Restoration (`UNVERIFIED / UNLOADED`) using isolated temporary artifacts without modifying canonical `.joblib` files.
 - **Explicit Verification & Load Lifecycle (Phases 7D.5–7D.14):** Decoupled two-step lifecycle requiring explicit pre-load verification followed by explicit loading, resetting to `UNVERIFIED / UNLOADED` on browser reloads. Frontend uses unified `deriveEngineReadiness()`, input/request/epoch invalidation guards (`App.jsx`), and single-operator shared backend state.
 - **Authentic Network Traffic Dataset Workbench (Phase 7D.8):** Direct browser access to the authentic UNSW-NB15 testing partition (`UNSW_NB15_testing-set.csv`, 175,341 records: 56,000 Benign, 119,341 Attack). Features paginated flow table, protocol/service/state pre-inference filtering, random authentic flow sampling, full 42-feature vector inspection, quarantined ground truth (revealed strictly post-inference), and transparent evaluation scope distinction.
-- **React Frontend Operations Console (Phases 5–7D.15):** Seven-workspace cyber-defense operations console (`Security Solution`, `Dashboard`, `Intrusion Detection`, `Model Security`, `Security Testing`, `Audit Log`, `Research Results`).
-- **Automated Test Suite:** Comprehensive test suite with **280 automated tests passing** (**161** backend `pytest` tests + **119** frontend `vitest` component and workflow tests) and verified Vite production build.
+- **React Frontend Operations Console (Phases 5–7D.17):** Seven-workspace cyber-defense operations console ordered by trust -> detection -> monitoring -> testing -> audit -> research (`Security Solution`, `Model Security`, `Intrusion Detection`, `Dashboard`, `Security Testing`, `Audit Log`, `Research Results`).
+- **Documentation Index:** See [reports/README.md](reports/README.md) for the structured project documentation index and role-based reading orders.
+- **Automated Test Suite:** Comprehensive test suite with **293+ automated tests** (backend `pytest` + frontend `vitest` component and workflow tests) and verified Vite production build.
 
 ---
 
@@ -519,7 +520,19 @@ python -m scripts.reproduce_research
 
 ### 2. Contract Not Deployed / Missing `deployment.json`
 - **Symptom:** `GET /model/status` returns `contract_address: null` or verification returns `NOT_REGISTERED`.
-- **Resolution:** Execute `python -m blockchain.scripts.deploy` to create `blockchain/deployment/deployment.json`, followed by model registration.
+- **Resolution:** Execute `python -m blockchain.scripts.deploy` to create `blockchain/deployment/deployment.json`, followed by unified model registration (`python -m blockchain.scripts.register_model --target all`).
+
+### Research & Experiment Script Directories
+- `scripts/`: Core reproduction & Phase 6–7A experimental drivers (`reproduce_research.py`, `run_phase6a_experiments.py`, `run_phase6b_experiments.py`, `run_phase6c_synthesis.py`, `analyze_multiclass_feasibility.py`).
+- `experiments/`: Focused Phase 4, 7B, and 7D.16 experiments (`hierarchical_ids_evaluation.py`, `multiclass_attack_classifier.py`, `stage2_provenance_experiment.py`, `backend_latency_experiment.py`, `phase7d16_dataset_research_audit.py`, etc.).
+
+### Development Roadmap (Updated Phase 7D.17)
+1. **Phase 7D.17:** Project organization & workflow alignment.
+2. **Phase 7F (Next Core Milestone):** Blockchain-anchored tamper-evident auditing (`prev_hash` / `entry_hash` + on-chain root anchoring).
+3. **Phase 7E:** Advanced blockchain model authorization.
+4. **Phase 13A:** Proposed core security and performance evaluation.
+5. **Optional Practical Extensions:** Phases `8`–`12` (Simulated blocking, Live capture, Real-time features, Actual blocking, Advanced monitoring).
+6. **Phase 13B & Phase 14:** Extended evaluation (if live functionality is implemented) & final deployment.
 
 ### 3. Stale Backend Daemon Process
 - **Symptom:** Endpoints return HTTP 404 or outdated responses after code modifications.

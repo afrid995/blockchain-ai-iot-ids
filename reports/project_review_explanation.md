@@ -51,6 +51,8 @@ In a typical ML intrusion detection setup used as our comparison baseline (ML-on
 
 ## 5. Explanation of All Seven Workspaces
 
+The 7-workspace console follows a logical operational progression (`Security Solution -> Model Security -> Intrusion Detection -> Dashboard -> Security Testing -> Audit Log -> Research Results`):
+
 1. **Security Solution:**
    - *What it is:* Primary lifecycle gate for Stage 1 and Stage 2.
    - *Why we need it:* Enforces decoupled `Verify` -> `Load` before any inference is allowed.

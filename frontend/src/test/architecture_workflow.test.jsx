@@ -174,6 +174,16 @@ describe('Phase 7B.6 Production-Style IDS Operations Console Tests', () => {
     vi.spyOn(api, 'getHealth').mockResolvedValue(mockHealth);
     vi.spyOn(api, 'getModelStatus').mockResolvedValue(mockModelStatusVerified);
     vi.spyOn(api, 'getAuditEvents').mockResolvedValue(mockAuditData);
+    vi.spyOn(api, 'getAuditSummary').mockResolvedValue({
+      total_events: 2,
+      total_predictions: 1,
+      benign_predictions: 0,
+      attack_predictions: 1,
+      other_predictions: 0,
+      total_verifications: 1,
+      successful_verifications: 1,
+      failed_verifications: 0,
+    });
 
     render(<App />);
 
@@ -526,12 +536,12 @@ describe('Phase 7B.6 Production-Style IDS Operations Console Tests', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('research-results-page')).toBeInTheDocument();
-      expect(screen.getByText(/Stage 1: Binary IDS \(Random Forest\)/i)).toBeInTheDocument();
-      expect(screen.getByText('90.30%')).toBeInTheDocument();
+      expect(screen.getByText(/2\. Stage 1: Binary Detection Performance/i)).toBeInTheDocument();
+      expect(screen.getAllByText('90.30%').length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText('98.78%')).toBeInTheDocument();
       expect(screen.getByText('86.82%')).toBeInTheDocument();
       expect(screen.getByText('92.41%')).toBeInTheDocument();
-      expect(screen.getByText(/Stage 2: Attack Classifier \(Multiclass RF\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/3\. Stage 2: Attack Classification/i)).toBeInTheDocument();
       expect(screen.getByText('53.06%')).toBeInTheDocument();
       expect(screen.getByText('51.43%')).toBeInTheDocument();
     });
@@ -548,8 +558,8 @@ describe('Phase 7B.6 Production-Style IDS Operations Console Tests', () => {
     fireEvent.click(screen.getByTestId('tab-research-results'));
 
     await waitFor(() => {
-      expect(screen.getByText(/Important Research Limitation:/i)).toBeInTheDocument();
-      expect(screen.getByText(/Stage 2 performance is affected by upstream Stage 1 false negatives/i)).toBeInTheDocument();
+      expect(screen.getByText(/5\. Research Limitations/i)).toBeInTheDocument();
+      expect(screen.getByText(/Stage 2 is strictly gated on Stage 1 Attack predictions and cannot recover attack flows that Stage 1 classifies as Benign/i)).toBeInTheDocument();
     });
   });
 

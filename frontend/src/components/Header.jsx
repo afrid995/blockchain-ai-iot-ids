@@ -15,6 +15,16 @@ export function Header({ health, modelStatus, stage2Status, isRefreshing, onRefr
     return 'badge-unverified';
   };
 
+  const isStage2Loaded = Boolean(stage2Status?.is_loaded);
+  const activeModelSummary =
+    readiness.code === 'HIERARCHICAL_READY'
+      ? `Stage 1 (${modelStatus?.model_id || 'iot-ids-rf'}:${modelStatus?.model_version || 'v1.0.0'}) + Stage 2 (${stage2Status?.model_id || 'iot-ids-attack-classifier'}:${stage2Status?.model_version || 'v1.0.0'})`
+      : isStage2Loaded && isModelLoaded
+      ? `Stage 1 (${modelStatus?.model_id || 'iot-ids-rf'}) + Stage 2 (${stage2Status?.model_id || 'iot-ids-attack-classifier'})`
+      : readiness.code === 'STAGE2_FAULT'
+      ? `Stage 1 (${modelStatus?.model_id || 'iot-ids-rf'}:${modelStatus?.model_version || 'v1.0.0'}) | Stage 2: ${stage2Status?.verification_status || 'FAULT'}`
+      : `Stage 1: ${modelStatus?.model_id || 'iot-ids-rf'}:${modelStatus?.model_version || 'v1.0.0'}`;
+
   return (
     <header className="app-header">
       <div className="container header-content">
@@ -24,8 +34,8 @@ export function Header({ health, modelStatus, stage2Status, isRefreshing, onRefr
             <span>Blockchain-Backed IoT Intrusion Detection</span>
             <span className="console-tag">SOC Console</span>
           </div>
-          <div className="brand-meta">
-            Active Model: <code className="font-mono">{modelStatus?.model_id || 'iot-ids-rf'}:{modelStatus?.model_version || 'v1.0.0'}</code>
+          <div className="brand-meta" data-testid="header-active-models">
+            {isModelLoaded ? 'Active Models:' : 'Configured Model:'} <code className="font-mono">{activeModelSummary}</code>
           </div>
         </div>
 

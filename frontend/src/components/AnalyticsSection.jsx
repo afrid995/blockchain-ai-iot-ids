@@ -81,61 +81,8 @@ export function AnalyticsSection({
         </div>
       )}
 
-      {/* Section E: Summary Metric Cards */}
+      {/* Bounded Operational Analytics Summary (Latency + Sample Scope — full counts live in Operational Audit History above) */}
       <div className="metric-cards-grid" data-testid="summary-cards-grid">
-        {/* Metric 1: Total Predictions */}
-        <div className="metric-card" data-testid="metric-predictions">
-          <div className="metric-card-label">Total Predictions</div>
-          <div className="metric-card-value">
-            {predictions.hasData ? predictions.total : 0}
-          </div>
-          <div className="metric-card-subtext">
-            {predictions.hasData
-              ? `${predictions.attackCount} attack, ${predictions.benignCount} benign`
-              : 'No prediction events in loaded audit data'}
-          </div>
-        </div>
-
-        {/* Metric 2: Attack Detections */}
-        <div className="metric-card" data-testid="metric-attacks">
-          <div className="metric-card-label">Attack Detections</div>
-          <div className="metric-card-value attack-text">
-            {predictions.hasData ? predictions.attackCount : 0}
-          </div>
-          <div className="metric-card-subtext">
-            {predictions.hasData
-              ? `${predictions.attackPercentage}% of flow predictions`
-              : 'No attack records'}
-          </div>
-        </div>
-
-        {/* Metric 3: Benign Classifications */}
-        <div className="metric-card" data-testid="metric-benign">
-          <div className="metric-card-label">Benign Classifications</div>
-          <div className="metric-card-value benign-text">
-            {predictions.hasData ? predictions.benignCount : 0}
-          </div>
-          <div className="metric-card-subtext">
-            {predictions.hasData
-              ? `${predictions.benignPercentage}% of flow predictions`
-              : 'No benign records'}
-          </div>
-        </div>
-
-        {/* Metric 4: Verification Outcomes */}
-        <div className="metric-card" data-testid="metric-verifications">
-          <div className="metric-card-label">Verification Attempts</div>
-          <div className="metric-card-value">
-            {verifications.hasData ? verifications.total : 0}
-          </div>
-          <div className="metric-card-subtext">
-            {verifications.hasData
-              ? `${verifications.successCount} passed, ${verifications.failureCount} failed`
-              : 'No verification events'}
-          </div>
-        </div>
-
-        {/* Metric 5: Observed Mean Prediction Latency */}
         <div className="metric-card" data-testid="metric-latency">
           <div className="metric-card-label">Observed Mean Latency</div>
           <div className="metric-card-value">
@@ -148,13 +95,14 @@ export function AnalyticsSection({
           </div>
         </div>
 
-        {/* Metric 6: Total Audit Events Loaded */}
-        <div className="metric-card" data-testid="metric-audit-total">
-          <div className="metric-card-label">Loaded Audit Events</div>
+        <div className="metric-card" data-testid="metric-analytics-scope">
+          <div className="metric-card-label">Analytics Sample Scope</div>
           <div className="metric-card-value">{events.length}</div>
           <div className="metric-card-subtext">
-            {eventTypes.hasData
-              ? `Across ${eventTypes.types.length} event type categories`
+            {effectiveTruncated
+              ? `Bounded newest-first window (max ${maxEvents.toLocaleString()} of ${totalEventsCount.toLocaleString()})`
+              : eventTypes.hasData
+              ? `All ${totalEventsCount} events across ${eventTypes.types.length} event types`
               : 'Empty audit log'}
           </div>
         </div>

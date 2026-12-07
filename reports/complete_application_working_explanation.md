@@ -71,7 +71,7 @@ Visible across every workspace in `frontend/src/App.jsx`:
 - **Source Code Reference:** `frontend/src/components/Header.jsx`, `frontend/src/App.jsx`.
 
 ### 3.2 Navigation Bar (`Navigation.jsx`)
-- **Component Name:** Main Navigation (`Security Solution`, `Dashboard`, `Intrusion Detection`, `Model Security`, `Security Testing`, `Audit Log`, `Research Results`)
+- **Component Name:** Main Navigation (`Security Solution`, `Model Security`, `Intrusion Detection`, `Dashboard`, `Security Testing`, `Audit Log`, `Research Results`)
 - **What It Is:** Single-row 7-tab workspace switcher (`role="tablist"`).
 - **Purpose:** Switches between operational workspaces without reloading the browser or resetting model authorization.
 - **Displayed Information:** 7 tab buttons with SVG line icons (`Icon.jsx`) and active highlight.
